@@ -1,0 +1,561 @@
+{
+  "dataset": "synthetic",
+  "project": "Atlas Customer Portal",
+  "meetings": [
+    {
+      "meeting_id": "M01",
+      "title": "Project Kickoff",
+      "date": "2025-11-03",
+      "participants": [
+        "Sarah Chen",
+        "Rahul Sharma",
+        "Priya Nair",
+        "David Kim",
+        "Anita Verma"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Kickoff for Atlas Customer Portal. Deployment tentatively planned for December 20. Rahul will lead backend development.",
+      "transcript": "[09:00] Sarah Chen (Project Manager): Welcome everyone. The Atlas Customer Portal project officially kicks off today.\n[09:05] Sarah Chen (Project Manager): We tentatively plan the deployment for December 20, subject to testing completion.\n[09:10] Rahul Sharma (Backend Lead): I will be responsible for backend development using Python and the chosen hosting platform.\n[09:15] Priya Nair (Frontend Lead): I will lead the frontend development with React components and responsive design.\n[09:20] David Kim (Architect): We still need to decide between AWS and Azure for hosting. I propose we evaluate both this week.\n[09:25] Anita Verma (QA Lead): Testing will need at least two full weeks before any deployment date is confirmed.\n[09:30] Sarah Chen (Project Manager): Agreed. December 20 is only a proposal at this stage, not a confirmed deadline.",
+      "decisions": [
+        {
+          "text": "Deployment tentatively planned for December 20 (proposal only)",
+          "status": "Proposed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Evaluate AWS vs Azure hosting",
+          "assignee": "David Kim",
+          "deadline": "2025-11-10",
+          "status": "Open"
+        },
+        {
+          "task": "Set up backend project skeleton",
+          "assignee": "Rahul Sharma",
+          "deadline": "2025-11-07",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Testing may not finish by December 20"
+      ],
+      "deadlines": [
+        {
+          "item": "Tentative deployment",
+          "date": "2025-12-20"
+        }
+      ]
+    },
+    {
+      "meeting_id": "M02",
+      "title": "Requirement Gathering",
+      "date": "2025-11-06",
+      "participants": [
+        "Sarah Chen",
+        "Priya Nair",
+        "Karan Mehta",
+        "Anita Verma"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Requirements gathered. Client wants role-based dashboards and audit logs. Priya owns frontend requirements.",
+      "transcript": "[10:00] Sarah Chen (Project Manager): Today we finalise functional requirements for the portal.\n[10:10] Karan Mehta (Client Representative): The client requires role-based dashboards for admins, agents and customers.\n[10:15] Priya Nair (Frontend Lead): I will design the dashboard views for each role and share prototypes by November 12.\n[10:20] Anita Verma (QA Lead): Every requirement must include acceptance criteria so testing is traceable.\n[10:25] Sarah Chen (Project Manager): Audit logging of customer data access is a mandatory requirement, not optional.",
+      "decisions": [
+        {
+          "text": "Role-based dashboards are required for admins, agents and customers",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Share dashboard prototypes",
+          "assignee": "Priya Nair",
+          "deadline": "2025-11-12",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Scope may grow during requirement finalisation"
+      ],
+      "deadlines": []
+    },
+    {
+      "meeting_id": "M03",
+      "title": "Architecture Planning",
+      "date": "2025-11-10",
+      "participants": [
+        "David Kim",
+        "Rahul Sharma",
+        "Sarah Chen"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "AWS selected over Azure. Architecture uses containerised backend services on AWS ECS.",
+      "transcript": "[11:00] David Kim (Architect): After evaluation, I recommend AWS instead of Azure for hosting.\n[11:05] David Kim (Architect): We chose AWS because ECS and RDS together reduce our operational overhead compared with Azure.\n[11:10] Sarah Chen (Project Manager): Decision recorded: AWS is selected for hosting, Azure is rejected for this project.\n[11:15] Rahul Sharma (Backend Lead): Backend services will run as containers on AWS ECS with RDS PostgreSQL.\n[11:20] David Kim (Architect): The architecture decision is confirmed and documented in the architecture record.",
+      "decisions": [
+        {
+          "text": "AWS selected for hosting; Azure rejected",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Provision AWS ECS and RDS environments",
+          "assignee": "David Kim",
+          "deadline": "2025-11-17",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "AWS cost may exceed budget if environments are left running"
+      ],
+      "deadlines": []
+    },
+    {
+      "meeting_id": "M04",
+      "title": "Sprint Planning",
+      "date": "2025-11-13",
+      "participants": [
+        "Sarah Chen",
+        "Rahul Sharma",
+        "Priya Nair",
+        "Anita Verma"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "First sprint planned. Rahul assigned backend APIs, Priya assigned login and dashboard UI.",
+      "transcript": "[09:30] Sarah Chen (Project Manager): Sprint one runs for two weeks ending November 27.\n[09:35] Rahul Sharma (Backend Lead): I am assigned to build authentication and customer APIs this sprint.\n[09:40] Priya Nair (Frontend Lead): I am assigned to the login page and the admin dashboard skeleton.\n[09:45] Anita Verma (QA Lead): Test cases for authentication must be written before development finishes.",
+      "decisions": [
+        {
+          "text": "Sprint 1 ends November 27",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Build authentication and customer APIs",
+          "assignee": "Rahul Sharma",
+          "deadline": "2025-11-27",
+          "status": "Open"
+        },
+        {
+          "task": "Build login page and admin dashboard",
+          "assignee": "Priya Nair",
+          "deadline": "2025-11-27",
+          "status": "Open"
+        }
+      ],
+      "risks": [],
+      "deadlines": [
+        {
+          "item": "Sprint 1 end",
+          "date": "2025-11-27"
+        }
+      ]
+    },
+    {
+      "meeting_id": "M05",
+      "title": "Client Feedback Session",
+      "date": "2025-11-18",
+      "participants": [
+        "Karan Mehta",
+        "Sarah Chen",
+        "Priya Nair"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Client praised login design but requested simpler navigation. Client wants deployment no later than December 30.",
+      "transcript": "[15:00] Karan Mehta (Client Representative): The login design looks excellent and matches our brand.\n[15:05] Karan Mehta (Client Representative): Navigation is too complex. Please simplify it to three main sections.\n[15:10] Priya Nair (Frontend Lead): We will simplify navigation to Home, Tickets and Reports by November 24.\n[15:15] Sarah Chen (Project Manager): The client has confirmed December 30 is acceptable as the latest deployment date.",
+      "decisions": [
+        {
+          "text": "Navigation simplified to Home, Tickets and Reports",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Simplify navigation to three sections",
+          "assignee": "Priya Nair",
+          "deadline": "2025-11-24",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Client may request further design changes"
+      ],
+      "deadlines": [
+        {
+          "item": "Latest acceptable deployment",
+          "date": "2025-12-30"
+        }
+      ]
+    },
+    {
+      "meeting_id": "M06",
+      "title": "Database Design Review",
+      "date": "2025-11-21",
+      "participants": [
+        "Rahul Sharma",
+        "David Kim",
+        "Anita Verma"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Database schema approved. Rahul owns migrations, David owns data retention policy.",
+      "transcript": "[10:00] Rahul Sharma (Backend Lead): The schema has customers, tickets, audit_logs and users tables.\n[10:10] David Kim (Architect): Data retention is 7 years for audit logs. This is confirmed and unchanged.\n[10:15] Anita Verma (QA Lead): We need migration tests before the schema is applied to production.\n[10:20] Rahul Sharma (Backend Lead): I will write the migration scripts and test them on staging by November 28.",
+      "decisions": [
+        {
+          "text": "Audit log retention is 7 years",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Write and test migration scripts",
+          "assignee": "Rahul Sharma",
+          "deadline": "2025-11-28",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Migration failure could cause downtime"
+      ],
+      "deadlines": []
+    },
+    {
+      "meeting_id": "M07",
+      "title": "Security Review",
+      "date": "2025-11-25",
+      "participants": [
+        "David Kim",
+        "Anita Verma",
+        "Rahul Sharma",
+        "Sarah Chen"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Security review: MFA required for admins, encryption at rest confirmed. One open issue on session timeout remains unresolved.",
+      "transcript": "[13:00] David Kim (Architect): Multi-factor authentication is mandatory for admin accounts.\n[13:05] Anita Verma (QA Lead): Encryption at rest and in transit must be verified before deployment.\n[13:10] Rahul Sharma (Backend Lead): The session timeout value is still undecided. Proposal is 30 minutes but this remains unresolved.\n[13:15] Sarah Chen (Project Manager): We will revisit the session timeout decision next week; it is not confirmed yet.",
+      "decisions": [
+        {
+          "text": "MFA mandatory for admin accounts",
+          "status": "Confirmed"
+        },
+        {
+          "text": "Session timeout 30 minutes (proposal)",
+          "status": "Unresolved"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Verify encryption at rest and in transit",
+          "assignee": "Anita Verma",
+          "deadline": "2025-12-05",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Unresolved session timeout could fail security audit"
+      ],
+      "deadlines": []
+    },
+    {
+      "meeting_id": "M08",
+      "title": "Backend Development Review",
+      "date": "2025-12-02",
+      "participants": [
+        "Rahul Sharma",
+        "Sarah Chen",
+        "David Kim"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Backend APIs 80 percent complete. Deployment revised to December 25 because testing is incomplete.",
+      "transcript": "[09:00] Rahul Sharma (Backend Lead): Backend APIs are about 80 percent complete. Authentication and ticket APIs are done.\n[09:10] Sarah Chen (Project Manager): Because testing is incomplete, we are revising the deployment date from December 20 to December 25.\n[09:15] Sarah Chen (Project Manager): The December 20 date is now superseded by December 25.\n[09:20] David Kim (Architect): Reporting API remains the main backend risk for the revised date.",
+      "decisions": [
+        {
+          "text": "Deployment revised from December 20 to December 25",
+          "status": "Revised"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Complete reporting API",
+          "assignee": "Rahul Sharma",
+          "deadline": "2025-12-12",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Reporting API delay could push deployment again",
+        "Testing incomplete"
+      ],
+      "deadlines": [
+        {
+          "item": "Revised deployment",
+          "date": "2025-12-25"
+        }
+      ]
+    },
+    {
+      "meeting_id": "M09",
+      "title": "Frontend Development Review",
+      "date": "2025-12-05",
+      "participants": [
+        "Priya Nair",
+        "Sarah Chen",
+        "Anita Verma"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Frontend dashboards complete. Accessibility issues found by QA. Priya assigned accessibility fixes.",
+      "transcript": "[11:00] Priya Nair (Frontend Lead): All role-based dashboards are now complete and responsive.\n[11:10] Anita Verma (QA Lead): Accessibility testing found contrast issues on the reports page.\n[11:15] Priya Nair (Frontend Lead): I will fix the contrast issues and retest by December 10.\n[11:20] Sarah Chen (Project Manager): Frontend scope is otherwise frozen; no new features after today.",
+      "decisions": [
+        {
+          "text": "Frontend feature scope frozen",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Fix accessibility contrast issues",
+          "assignee": "Priya Nair",
+          "deadline": "2025-12-10",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Accessibility failures could block client acceptance"
+      ],
+      "deadlines": []
+    },
+    {
+      "meeting_id": "M10",
+      "title": "Testing Review",
+      "date": "2025-12-09",
+      "participants": [
+        "Anita Verma",
+        "Rahul Sharma",
+        "Sarah Chen"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Testing 60 percent complete, 12 defects open. Session timeout still unresolved. Deployment at risk.",
+      "transcript": "[10:00] Anita Verma (QA Lead): Testing is 60 percent complete with 12 defects still open.\n[10:10] Anita Verma (QA Lead): The critical defect is ticket search returning duplicate results.\n[10:15] Rahul Sharma (Backend Lead): I will fix the duplicate search defect by December 12.\n[10:20] Sarah Chen (Project Manager): The session timeout question from the security review is still unresolved.\n[10:25] Anita Verma (QA Lead): If defects remain open next week, December 25 deployment is at risk.",
+      "decisions": [],
+      "action_items": [
+        {
+          "task": "Fix duplicate ticket search defect",
+          "assignee": "Rahul Sharma",
+          "deadline": "2025-12-12",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "12 open defects threaten December 25 date"
+      ],
+      "deadlines": []
+    },
+    {
+      "meeting_id": "M11",
+      "title": "Risk Assessment",
+      "date": "2025-12-12",
+      "participants": [
+        "Sarah Chen",
+        "David Kim",
+        "Anita Verma",
+        "Karan Mehta"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Key risks: defect backlog, AWS cost overrun, unresolved session timeout. Mitigation: freeze scope, daily defect triage.",
+      "transcript": "[14:00] Sarah Chen (Project Manager): The top project risks are the defect backlog, AWS cost overrun and the unresolved session timeout.\n[14:10] David Kim (Architect): AWS costs are currently 15 percent above estimate. We will shut down idle staging nightly.\n[14:15] Anita Verma (QA Lead): Daily defect triage starts tomorrow until the backlog is below five.\n[14:20] Karan Mehta (Client Representative): The client reiterates December 30 as the final acceptable deployment date.",
+      "decisions": [
+        {
+          "text": "Daily defect triage until backlog below five",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Shut down idle staging nightly to control AWS cost",
+          "assignee": "David Kim",
+          "deadline": "2025-12-19",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "AWS cost 15 percent above estimate",
+        "Defect backlog",
+        "Unresolved session timeout"
+      ],
+      "deadlines": []
+    },
+    {
+      "meeting_id": "M12",
+      "title": "Budget Discussion",
+      "date": "2025-12-15",
+      "participants": [
+        "Sarah Chen",
+        "David Kim",
+        "Karan Mehta"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Budget approved with contingency. Additional QA hours approved by client.",
+      "transcript": "[12:00] Sarah Chen (Project Manager): The remaining budget covers contingency and two extra QA weeks.\n[12:10] Karan Mehta (Client Representative): The client approves additional QA hours and the contingency reserve.\n[12:15] David Kim (Architect): AWS spending will be reviewed weekly by me until go-live.",
+      "decisions": [
+        {
+          "text": "Additional QA hours and contingency approved",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Review AWS spending weekly until go-live",
+          "assignee": "David Kim",
+          "deadline": "2025-12-30",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Budget overrun if defects persist"
+      ],
+      "deadlines": []
+    },
+    {
+      "meeting_id": "M13",
+      "title": "Deployment Planning",
+      "date": "2025-12-17",
+      "participants": [
+        "Sarah Chen",
+        "Rahul Sharma",
+        "Priya Nair",
+        "Anita Verma"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Deployment runbook approved. Deployment date moved to December 30 after client approval, because release train slots were unavailable on December 25.",
+      "transcript": "[09:00] Sarah Chen (Project Manager): The deployment runbook is approved by all teams.\n[09:10] Sarah Chen (Project Manager): Client approval is confirmed. We are moving deployment from December 25 to December 30 because release train slots were unavailable on December 25.\n[09:15] Anita Verma (QA Lead): QA sign-off requires zero critical defects, which we expect by December 23.\n[09:20] Rahul Sharma (Backend Lead): Rollback plan is documented and will be rehearsed on December 22.",
+      "decisions": [
+        {
+          "text": "Deployment moved from December 25 to December 30 after client approval",
+          "status": "Revised"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Rehearse rollback plan",
+          "assignee": "Rahul Sharma",
+          "deadline": "2025-12-22",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Release train slot availability"
+      ],
+      "deadlines": [
+        {
+          "item": "Deployment (latest)",
+          "date": "2025-12-30"
+        }
+      ]
+    },
+    {
+      "meeting_id": "M14",
+      "title": "Project Status Review",
+      "date": "2025-12-18",
+      "participants": [
+        "Sarah Chen",
+        "Anita Verma",
+        "Rahul Sharma",
+        "Priya Nair",
+        "Karan Mehta"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Status green. All critical defects closed. Session timeout finally set to 30 minutes, resolving the earlier conflict.",
+      "transcript": "[16:00] Anita Verma (QA Lead): All critical defects are now closed. Only minor defects remain.\n[16:05] Sarah Chen (Project Manager): The unresolved session timeout is now decided: session timeout is 30 minutes for all roles.\n[16:10] Karan Mehta (Client Representative): The client confirms go-live on December 30.\n[16:15] Priya Nair (Frontend Lead): Training materials for admins are complete.",
+      "decisions": [
+        {
+          "text": "Session timeout set to 30 minutes (resolves unresolved item)",
+          "status": "Confirmed"
+        },
+        {
+          "text": "Go-live confirmed for December 30",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Deliver admin training materials",
+          "assignee": "Priya Nair",
+          "deadline": "2025-12-28",
+          "status": "Open"
+        }
+      ],
+      "risks": [],
+      "deadlines": [
+        {
+          "item": "Go-live",
+          "date": "2025-12-30"
+        }
+      ]
+    },
+    {
+      "meeting_id": "M15",
+      "title": "Final Deployment Meeting",
+      "date": "2025-12-19",
+      "participants": [
+        "Sarah Chen",
+        "David Kim",
+        "Anita Verma",
+        "Rahul Sharma",
+        "Priya Nair",
+        "Karan Mehta"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Final deployment confirmed for December 30. Launch checklist approved. AWS confirmed as production host.",
+      "transcript": "[12:30] Sarah Chen (Project Manager): The final deployment deadline is confirmed for December 30. This supersedes December 20 and December 25.\n[12:35] Sarah Chen (Project Manager): The deployment deadline is confirmed for December 30, as approved by the client.\n[12:40] David Kim (Architect): Production will run on AWS, confirming the earlier AWS over Azure decision. No Azure resources will be used.\n[12:45] Anita Verma (QA Lead): QA sign-off is granted for go-live on December 30.\n[12:50] Rahul Sharma (Backend Lead): Backend is fully responsible for the production deployment scripts and rollback.",
+      "decisions": [
+        {
+          "text": "Final deployment deadline confirmed for December 30 (supersedes Dec 20 and Dec 25)",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Execute production deployment scripts",
+          "assignee": "Rahul Sharma",
+          "deadline": "2025-12-30",
+          "status": "Open"
+        }
+      ],
+      "risks": [
+        "Go-live weekend staffing"
+      ],
+      "deadlines": [
+        {
+          "item": "Final deployment",
+          "date": "2025-12-30"
+        }
+      ]
+    },
+    {
+      "meeting_id": "M16",
+      "title": "Post-Deployment Retrospective Planning",
+      "date": "2025-12-20",
+      "participants": [
+        "Sarah Chen",
+        "Priya Nair",
+        "Rahul Sharma"
+      ],
+      "project": "Atlas Customer Portal",
+      "summary": "Retrospective planned for January 2026. Lessons: earlier QA involvement, confirm release slots earlier. Conflicting early estimate of December 20 is noted as superseded.",
+      "transcript": "[10:00] Sarah Chen (Project Manager): Retrospective is scheduled for January 8, 2026.\n[10:10] Rahul Sharma (Backend Lead): Lesson learned: involve QA earlier to avoid the defect backlog we saw in December.\n[10:15] Priya Nair (Frontend Lead): Lesson learned: confirm release train slots earlier in the project.\n[10:20] Sarah Chen (Project Manager): For the record, the original December 20 estimate conflicts with the final December 30 confirmation, and December 30 is the confirmed deadline.",
+      "decisions": [
+        {
+          "text": "Retrospective scheduled January 8, 2026",
+          "status": "Confirmed"
+        }
+      ],
+      "action_items": [
+        {
+          "task": "Prepare retrospective lessons learned",
+          "assignee": "Sarah Chen",
+          "deadline": "2026-01-08",
+          "status": "Open"
+        }
+      ],
+      "risks": [],
+      "deadlines": []
+    }
+  ]
+}

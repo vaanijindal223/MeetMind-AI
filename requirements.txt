@@ -1,0 +1,6 @@
+streamlit==1.69.0
+google-genai==3.12.0
+chromadb==1.5.9
+mcp==2.4.1
+python-dotenv==1.2.5
+pytest==9.2.0
