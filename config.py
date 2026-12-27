@@ -10,14 +10,24 @@ try:
 except Exception:
     pass
 
+_SECRETS_OK = None  # probed once: st.secrets may be unavailable (local dev / no secrets set)
+
 def _get(key, default=""):
-    # Streamlit secrets (if running under Streamlit Cloud) take precedence check
-    try:
-        import streamlit as st
-        if key in st.secrets:
-            return str(st.secrets[key])
-    except Exception:
-        pass
+    global _SECRETS_OK
+    if _SECRETS_OK is None:
+        try:
+            import streamlit as st
+            _ = dict(st.secrets)  # raises in bare mode / when no secrets configured
+            _SECRETS_OK = True
+        except Exception:
+            _SECRETS_OK = False
+    if _SECRETS_OK:
+        try:
+            import streamlit as st
+            if key in st.secrets:
+                return str(st.secrets[key])
+        except Exception:
+            pass
     return os.getenv(key, default)
 
 def get_config() -> dict:
