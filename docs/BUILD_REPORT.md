@@ -68,6 +68,14 @@ From `python evaluate.py` → `data/evaluation_results.json` (24 questions):
 
 These are honest offline-mode numbers: correctness is limited by extractive sentence selection, and a few paraphrased questions abstain. Live-Gemini evaluation was **not** run (no key) and no scores were fabricated.
 
+## 8b. Streamlit Community Cloud deployment (verified)
+
+- **Live URL:** https://meetmind-ai-app.streamlit.app/
+- **Source:** https://github.com/vaanijindal223/MeetMind-AI (branch `main`, main file `app.py`)
+- Deployed via share.streamlit.io "Deploy a public app from GitHub". Cloud build log verified: repo cloned, 112 packages installed (Python 3.14 env), ChromaDB persistent store at `/mount/src/meetmind-ai/data/chroma`, auto-sync fetched 16 meetings and indexed 16 chunks (local embeddings — no `GOOGLE_API_KEY` secret set). Live UI screenshot-verified: all 4 pages, mock-mode labelling, suggested questions.
+- Note: `meetmind-ai.streamlit.app` was already taken, hence `meetmind-ai-app`. To enable Gemini, add `GOOGLE_API_KEY` (and optionally model overrides) under Manage app → Settings → Secrets, then reboot.
+- Cloud storage is ephemeral: SQLite/ChromaDB reset on reboot; the app re-syncs the mock dataset automatically on empty DB.
+
 ## 8. Application startup status
 
 **Verified:** `streamlit run app.py` started (Uvicorn on port 8507), `GET http://localhost:8507` → **HTTP 200**. AppTest also passes. Note: this sandbox's Windows Application Control policy blocks launching `streamlit.exe`/venv `.exe` shims and the `grpcio` DLL used by ChromaDB; the app was therefore launched via `python -m streamlit` and used its in-memory vector fallback (see §10).
