@@ -158,8 +158,5 @@ def date_in_range(date_str: str, start=None, end=None) -> bool:
         return False
     return True
 
-def word_count(text: str) -> int:
-    return len(re.findall(r"\S+", text or ""))
-
 def limit_question(q: str, max_chars: int = 2000) -> str:
     return (q or "").strip()[:max_chars]

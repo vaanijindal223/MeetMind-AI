@@ -100,15 +100,3 @@ def generate_text(prompt: str) -> str | None:
 
 def summarize_meeting(transcript: str) -> str | None:
     return generate_text(f"{SYSTEM_PROMPT}\nSummarize this meeting (discussion points, decisions, action items, risks, open questions):\n\n{transcript[:8000]}")
-
-def extract_insights(transcript: str):
-    """Returns dict with decisions/action_items/risks or None if no live model."""
-    raw = generate_text(f"{SYSTEM_PROMPT}\nExtract JSON {{'decisions':[{{'text':'','status':'Confirmed|Proposed|Revised|Superseded|Unresolved'}}],'action_items':[{{'task':'','assignee':'','deadline':''}}],'risks':['...']}} from:\n\n{transcript[:8000]}")
-    if not raw:
-        return None
-    import json
-    m = re.search(r"\{.*\}", raw, re.S)
-    if m:
-        try: return json.loads(m.group(0))
-        except Exception: return None
-    return None

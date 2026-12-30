@@ -32,6 +32,8 @@ def _stem(w: str) -> str:
     for suf in ("ies", "ing", "ed", "es", "s"):
         if w.endswith(suf) and len(w) - len(suf) >= 3:
             return w[: -len(suf)] + ("y" if suf == "ies" else "")
+    if w.endswith("al") and len(w) > 4 and w[-3] == "v":  # approval -> approv (matches approved)
+        return w[:-2]
     return w
 
 def _content_words(text: str) -> set:
@@ -533,17 +535,17 @@ def extractive_answer(question, context):
             if x[1] < need and picked: continue
             _add(x)
             if len(picked) >= max_picked: break
-    # context neighbour: next sentence after each picked sentence (same chunk)
+    # context neighbours: sentence before AND after each picked sentence (same
+    # chunk) — reasons/approvals frequently sit in the adjacent sentence.
     if picked and len(picked) < max_picked:
         by_key = {(x[3], x[4]): x for x in flat}
         extra = []
         picked_keys = {s[:60] for s, _ in picked}
         for _, x in list(((p[0], y) for y in flat for p in [(y[2], y[3])] if y[2][:60] in picked_keys)):
-            nxt = by_key.get((x[3], x[4] + 1))
-            if nxt and nxt[2][:60] not in picked_keys and nxt[2][:60] not in used_keys:
-                extra.append((nxt[2], nxt[3])); used_keys.add(nxt[2][:60])
-        for e in extra[: max_picked - len(picked)]:
-            picked.append(e)
+            for nb in (by_key.get((x[3], x[4] - 1)), by_key.get((x[3], x[4] + 1))):
+                if nb and nb[2][:60] not in picked_keys and nb[2][:60] not in used_keys:
+                    extra.append((nb[2], nb[3])); used_keys.add(nb[2][:60])
+        picked = picked + extra[: max_picked - len(picked)]
     if not picked:
         return NO_ANSWER, []
     answer = " ".join(f"{s} [{i}]" for s, i in picked)
@@ -661,7 +663,10 @@ def answer_question(question: str, history=None, filters=None, store=None) -> di
                 "response_ms": (time.time() - t0) * 1000, "sufficient": False,
                 "evidence": metrics, "guardrail": False}
     t_g = time.time()
-    ans, cites, mode = generate_answer(question, context, history)
+    # Generate against the RESOLVED question (follow-up topic restored); the
+    # original wording stays available via history in the prompt. Using the raw
+    # follow-up here made extractive mode abstain on correct evidence.
+    ans, cites, mode = generate_answer(q, context, history)
     generation_ms = (time.time() - t_g) * 1000
     if mode == "abstain":
         cites = []

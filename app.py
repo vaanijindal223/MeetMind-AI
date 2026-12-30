@@ -99,8 +99,8 @@ else:
 
 SUGGESTED = ["What is the final deployment deadline?", "Who is responsible for backend development?",
              "What are the current project risks?", "How has the deployment deadline changed?",
-             "What action items are assigned to Rahul?", "Why did we choose AWS instead of Azure?",
-             "Summarize the latest meeting.", "What decisions were made this week?"]
+             "What action items are currently open?", "What decisions were made this week?",
+             "Summarize the latest meeting.", "Were there any conflicting decisions?"]
 st.subheader("Suggested questions")
 cols = st.columns(4)
 for i, q in enumerate(SUGGESTED):
