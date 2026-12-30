@@ -21,7 +21,8 @@ import rag
 from config import CONFIG, is_public_demo
 from database import Database
 from mcp_client import MCPError, MeetingClient
-from utils import normalize_meeting
+from utils import (RATE_LIMIT_RULES, check_rate_limit, normalize_meeting,
+                   reset_rate_limits)
 
 PRIVATE_MARKER = "CONFIDENTIALACQUISITION"
 PRIVATE_MEETING_ID = "PRV1"
@@ -456,4 +457,165 @@ def test_independent_apptest_sessions_have_distinct_session_ids_and_reset_foreig
         joined_md = "\n".join(m.value for m in at1.markdown)
         assert "Session 2 secret question text" not in joined_md
     finally:
+        st.cache_resource.clear()
+
+
+# ---------------- 6. Rate limiting for Gemini-consuming UI actions ----------------
+
+def test_rate_limiter_per_session_window_isolation_and_scope(monkeypatch):
+    reset_rate_limits()
+    monkeypatch.setitem(RATE_LIMIT_RULES, "chat",
+                        {"window_sec": 60.0, "per_session": 2, "global": 10})
+    try:
+        # Two allowed questions for session A; third denied with a retry hint.
+        assert check_rate_limit("chat", "sess-A", now=100.0) == (True, 0)
+        assert check_rate_limit("chat", "sess-A", now=101.0) == (True, 0)
+        ok, retry = check_rate_limit("chat", "sess-A", now=102.0)
+        assert ok is False and retry == 58
+        # Denied attempts must not consume quota: session B still has its full budget.
+        assert check_rate_limit("chat", "sess-B", now=103.0) == (True, 0)
+        assert check_rate_limit("chat", "sess-B", now=104.0) == (True, 0)
+        assert check_rate_limit("chat", "sess-B", now=105.0)[0] is False
+        # Separate feature bucket is independent of the chat bucket.
+        assert check_rate_limit("summary", "sess-A", now=105.0) == (True, 0)
+        # Once the old timestamps leave the 60 s window, session A is allowed again.
+        assert check_rate_limit("chat", "sess-A", now=160.0) == (True, 0)
+    finally:
+        reset_rate_limits()
+
+
+def test_rate_limiter_global_cap_spans_new_sessions_and_prunes_buckets(monkeypatch):
+    reset_rate_limits()
+    monkeypatch.setitem(RATE_LIMIT_RULES, "summary",
+                        {"window_sec": 60.0, "per_session": 10, "global": 2})
+    try:
+        # Fresh session ids cannot bypass the app-wide cap.
+        assert check_rate_limit("summary", "new-session-1", now=200.0) == (True, 0)
+        assert check_rate_limit("summary", "new-session-2", now=201.0) == (True, 0)
+        ok, retry = check_rate_limit("summary", "new-session-3", now=202.0)
+        assert ok is False and retry == 58
+        # Rejected attempt is not recorded; after the window slides it succeeds.
+        assert check_rate_limit("summary", "new-session-3", now=260.0) == (True, 0)
+    finally:
+        reset_rate_limits()
+
+
+def test_public_chat_rate_limit_blocks_excess_live_gemini_questions(tmp_path, monkeypatch):
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+
+    db_path = tmp_path / "rl_chat.db"
+    db = Database(str(db_path))
+    for m in _synthetic_meetings():
+        db.upsert_meeting(m, _status="indexed")
+    chroma_path = tmp_path / "rl_chat_chroma"
+    store = rag.VectorStore(str(chroma_path))
+
+    monkeypatch.setattr(llm, "get_client", lambda: None)
+    monkeypatch.setattr(llm, "_client", None)
+    monkeypatch.setattr(rag, "_probe_sig", None)
+    rag.index_meetings(_synthetic_meetings(), store=store)
+
+    _enable_public_demo(monkeypatch)
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("CHROMA_PATH", str(chroma_path))
+    monkeypatch.setenv("MCP_MODE", "mock")
+    monkeypatch.setitem(CONFIG, "database_path", str(db_path))
+    monkeypatch.setitem(CONFIG, "chroma_path", str(chroma_path))
+    monkeypatch.setitem(CONFIG, "mcp_mode", "mock")
+    monkeypatch.setattr(rag, "_store", store)
+
+    monkeypatch.setitem(RATE_LIMIT_RULES, "chat",
+                        {"window_sec": 60.0, "per_session": 1, "global": 5})
+    calls: list[str] = []
+
+    def fake_answer(question, history=None, filters=None, store=None):
+        calls.append(question)
+        return {
+            "answer": "Synthetic answer from the demo release date evidence [1].",
+            "mode": "gemini", "response_ms": 1.0, "retried": False,
+            "citations": [{"id": 1, "title": "Demo Sprint Planning", "date": "2026-04-02",
+                           "excerpt": "We decided the demo release date is April 20.",
+                           "speaker": "Maya Chen", "timestamp": "10:00"}],
+            "retrieval_ms": 0.5, "status": "answered", "request_id": "rl-test",
+        }
+
+    monkeypatch.setattr(rag, "answer_question", fake_answer)
+    monkeypatch.setattr(llm, "get_client", lambda: object())
+    monkeypatch.setattr(llm, "is_live", lambda: True)
+
+    base = Path(__file__).resolve().parent.parent
+    try:
+        reset_rate_limits()
+        st.cache_resource.clear()
+        at = AppTest.from_file(str(base / "app.py"), default_timeout=120).run()
+        assert not at.exception
+        at.chat_input[0].set_value("What is the demo release date?").run()
+        assert not at.exception
+        assert len(calls) == 1
+        assert len(at.session_state["messages"]) == 2
+
+        at.chat_input[0].set_value("Second question must be rate limited").run()
+        assert not at.exception
+        assert len(calls) == 1, "rate-limited question must not call the answer path"
+        assert any("Rate limit reached" in w.value for w in at.warning)
+        assert len(at.session_state["messages"]) == 2
+        assert all("Second question must be rate limited" != m["content"]
+                   for m in at.session_state["messages"])
+    finally:
+        reset_rate_limits()
+        st.cache_resource.clear()
+
+
+def test_insights_generate_summary_rate_limit_blocks_excess_live_calls(tmp_path, monkeypatch):
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+
+    db_path = tmp_path / "rl_summary.db"
+    db = Database(str(db_path))
+    for m in _synthetic_meetings():
+        db.upsert_meeting(m, _status="indexed")
+
+    _enable_public_demo(monkeypatch)
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("MCP_MODE", "mock")
+    monkeypatch.setitem(CONFIG, "database_path", str(db_path))
+    monkeypatch.setitem(CONFIG, "mcp_mode", "mock")
+    monkeypatch.setitem(RATE_LIMIT_RULES, "summary",
+                        {"window_sec": 60.0, "per_session": 1, "global": 5})
+    calls: list[str] = []
+
+    def fake_summary(transcript):
+        calls.append(transcript)
+        return "LIVE summary text from mocked Gemini client."
+
+    monkeypatch.setattr(llm, "is_live", lambda: True)
+    monkeypatch.setattr(llm, "get_client", lambda: object())
+    monkeypatch.setattr(llm, "summarize_meeting", fake_summary)
+
+    base = Path(__file__).resolve().parent.parent
+    try:
+        reset_rate_limits()
+        st.cache_resource.clear()
+        at = AppTest.from_file(str(base / "pages" / "2_Insights.py"), default_timeout=120).run()
+        assert not at.exception
+        sb = next(s for s in at.selectbox if s.label == "Select meeting")
+        assert len(sb.options) == 2
+
+        next(b for b in at.button if b.label == "Generate summary").click().run()
+        assert not at.exception
+        assert len(calls) == 1
+        assert "LIVE summary text from mocked Gemini client." in "\n".join(
+            str(getattr(el, "value", "")) for el in at.markdown)
+
+        # Switch to the second (uncached) meeting; the second live summary is denied.
+        sb = next(s for s in at.selectbox if s.label == "Select meeting")
+        sb.set_value(sb.options[1]).run()
+        assert not at.exception
+        next(b for b in at.button if b.label == "Generate summary").click().run()
+        assert not at.exception
+        assert len(calls) == 1, "rate-limited summary must not call Gemini"
+        assert any("Rate limit reached" in w.value for w in at.warning)
+    finally:
+        reset_rate_limits()
         st.cache_resource.clear()

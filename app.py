@@ -10,7 +10,7 @@ from database import Database
 from mcp_client import MeetingClient
 from rag import answer_question, index_meetings, get_store, ensure_indexed
 from llm import is_live
-from utils import setup_logging, limit_question
+from utils import setup_logging, limit_question, check_rate_limit
 
 CONFIG.update(get_config())
 setup_logging(CONFIG.get("log_level", "INFO"))
@@ -151,34 +151,41 @@ for msg in st.session_state.messages:
 question = st.chat_input("Ask about your meetings…") or st.session_state.pop("pending_question", None)
 if question:
     question = limit_question(question)
-    filters = {}
-    if m_filter != "All": filters["meeting_id"] = m_filter.split(" — ")[0]
-    if p_filter != "All": filters["participant"] = p_filter
-    if d_start: filters["date_start"] = str(d_start)
-    if d_end: filters["date_end"] = str(d_end)
-    hist = st.session_state.messages
-    with st.chat_message("user"):
-        st.markdown(question)
-    with st.chat_message("assistant"):
-        with st.spinner("Searching meeting evidence…"):
-            try:
-                res = answer_question(question, history=hist, filters=filters or None, store=store)
-            except Exception as e:
-                st.error(f"Something went wrong: {e}")
-                res = None
-        if res:
-            st.markdown(res["answer"])
-            st.caption(f"Mode: {res['mode']} · {res['response_ms']:.0f} ms · retrieval retry: {'yes' if res['retried'] else 'no'}")
-            for c in res["citations"]:
-                _render_citation(c)
-            sid = st.session_state.session_id
-            db.add_message(st.session_state.conversation_id, "user", question, session_id=sid)
-            db.add_message(st.session_state.conversation_id, "assistant", res["answer"], res["citations"], session_id=sid)
-            db.log_query(question, res["retrieval_ms"], res["response_ms"], res.get("status", "answered"),
-                         len(res["citations"]), request_id=res.get("request_id", ""),
-                         guardrail=1 if res.get("guardrail") else 0)
-            st.session_state.messages.append({"role": "user", "content": question})
-            st.session_state.messages.append({"role": "assistant", "content": res["answer"], "citations": res["citations"]})
+    sid = st.session_state.session_id
+    # Only gate when a live Gemini client exists: every chat answer can otherwise
+    # trigger a query embedding + up to two generation calls, consuming API quota.
+    allowed, retry_after = check_rate_limit("chat", sid) if is_live() else (True, 0)
+    if not allowed:
+        st.warning(f"Rate limit reached — too many questions in a short period. "
+                   f"Please try again in {retry_after} s.")
+    else:
+        filters = {}
+        if m_filter != "All": filters["meeting_id"] = m_filter.split(" — ")[0]
+        if p_filter != "All": filters["participant"] = p_filter
+        if d_start: filters["date_start"] = str(d_start)
+        if d_end: filters["date_end"] = str(d_end)
+        hist = st.session_state.messages
+        with st.chat_message("user"):
+            st.markdown(question)
+        with st.chat_message("assistant"):
+            with st.spinner("Searching meeting evidence…"):
+                try:
+                    res = answer_question(question, history=hist, filters=filters or None, store=store)
+                except Exception as e:
+                    st.error(f"Something went wrong: {e}")
+                    res = None
+            if res:
+                st.markdown(res["answer"])
+                st.caption(f"Mode: {res['mode']} · {res['response_ms']:.0f} ms · retrieval retry: {'yes' if res['retried'] else 'no'}")
+                for c in res["citations"]:
+                    _render_citation(c)
+                db.add_message(st.session_state.conversation_id, "user", question, session_id=sid)
+                db.add_message(st.session_state.conversation_id, "assistant", res["answer"], res["citations"], session_id=sid)
+                db.log_query(question, res["retrieval_ms"], res["response_ms"], res.get("status", "answered"),
+                             len(res["citations"]), request_id=res.get("request_id", ""),
+                             guardrail=1 if res.get("guardrail") else 0)
+                st.session_state.messages.append({"role": "user", "content": question})
+                st.session_state.messages.append({"role": "assistant", "content": res["answer"], "citations": res["citations"]})
 
 if st.session_state.messages:
     parts = []

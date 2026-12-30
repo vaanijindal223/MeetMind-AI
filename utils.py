@@ -1,6 +1,7 @@
 """Shared helpers: hashing, transcript-segment parsing, normalisation, logging."""
 from __future__ import annotations
-import hashlib, logging, re
+import hashlib, logging, math, re, threading, time
+from collections import deque
 from datetime import datetime
 
 def setup_logging(level="INFO"):
@@ -160,3 +161,58 @@ def date_in_range(date_str: str, start=None, end=None) -> bool:
 
 def limit_question(q: str, max_chars: int = 2000) -> str:
     return (q or "").strip()[:max_chars]
+
+# ---------- in-process rate limiting for Gemini-consuming UI actions ----------
+# Sliding-window limits protect the shared Gemini quota from public chat / summary
+# abuse. They apply per browser session AND app-wide (single Streamlit Cloud process;
+# not a distributed limiter). Denied attempts are not recorded, so retrying never
+# extends a lockout. Offline extractive mode does not call these limits because it
+# spends no API quota.
+RATE_LIMIT_RULES = {
+    "chat": {"window_sec": 60.0, "per_session": 12, "global": 30},
+    "summary": {"window_sec": 60.0, "per_session": 3, "global": 12},
+}
+_rate_lock = threading.Lock()
+_rate_events: dict[str, deque[float]] = {}
+
+
+def reset_rate_limits() -> None:
+    """Clear all in-memory rate-limit buckets (tests / explicit admin reset)."""
+    with _rate_lock:
+        _rate_events.clear()
+
+
+def check_rate_limit(scope: str, session_key: str, now: float | None = None) -> tuple[bool, int]:
+    """Atomically check and record one Gemini-capable action.
+
+    Returns ``(allowed, retry_after_seconds)``. Checks the per-session and global
+    sliding windows for ``scope``; a request is allowed only if both have room.
+    """
+    rule = RATE_LIMIT_RULES[scope]
+    window = float(rule["window_sec"])
+    per_session = int(rule["per_session"])
+    global_limit = int(rule["global"])
+    ts = time.monotonic() if now is None else float(now)
+    cutoff = ts - window
+    sess_bucket = f"{scope}:session:{session_key or 'anonymous'}"
+    glob_bucket = f"{scope}:global"
+    with _rate_lock:
+        # Prune stale buckets so a stream of fresh session ids cannot grow memory.
+        for key in list(_rate_events):
+            q = _rate_events[key]
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if not q:
+                del _rate_events[key]
+        sess_q = _rate_events.setdefault(sess_bucket, deque())
+        glob_q = _rate_events.setdefault(glob_bucket, deque())
+        waits = []
+        if len(sess_q) >= per_session:
+            waits.append(window - (ts - sess_q[0]))
+        if len(glob_q) >= global_limit:
+            waits.append(window - (ts - glob_q[0]))
+        if waits:
+            return False, max(1, math.ceil(max(waits)))
+        sess_q.append(ts)
+        glob_q.append(ts)
+        return True, 0

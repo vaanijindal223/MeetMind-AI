@@ -1,6 +1,6 @@
 """Insights page — 100% dynamic from SQLite records of the ACTIVE dataset.
 No sample JSON reads, no hardcoded meetings/people/dates/conflicts."""
-import csv, io, json
+import csv, io, json, uuid
 import streamlit as st
 st.set_page_config(page_title="MeetMind AI — Insights", layout="wide")
 
@@ -8,9 +8,11 @@ from config import CONFIG, get_config
 from database import Database
 from insights import build_decision_tracker, build_action_items, build_risks, detect_conflicts, meeting_metrics, summarize_meeting
 from llm import summarize_meeting as llm_summarize, is_live
-from utils import content_hash
+from utils import content_hash, check_rate_limit
 
 CONFIG.update(get_config())
+if "session_id" not in st.session_state:
+    st.session_state.session_id = uuid.uuid4().hex
 db = Database(CONFIG["database_path"])
 metrics = meeting_metrics(db)
 
@@ -102,12 +104,17 @@ if st.button("Generate summary"):
         st.caption("Cached summary (content-hash match).")
         st.write(str(cached))
     elif is_live():
-        s = llm_summarize(m.get("transcript", ""))
-        if s:
-            db.save_insight(chash, "summary", s); st.write(s)
+        allowed, retry_after = check_rate_limit("summary", st.session_state.session_id)
+        if not allowed:
+            st.warning("Rate limit reached — too many Gemini summaries in a short period. "
+                       f"Please try again in {retry_after} s.")
         else:
-            st.caption("Gemini summary unavailable — showing stored summary instead (labelled offline fallback).")
-            st.write(summarize_meeting(m, db)["discussion_points"])
+            s = llm_summarize(m.get("transcript", ""))
+            if s:
+                db.save_insight(chash, "summary", s); st.write(s)
+            else:
+                st.caption("Gemini summary unavailable — showing stored summary instead (labelled offline fallback).")
+                st.write(summarize_meeting(m, db)["discussion_points"])
     else:
         s = summarize_meeting(m, db)
         st.caption("Offline summary from stored records — no fabricated AI text.")
