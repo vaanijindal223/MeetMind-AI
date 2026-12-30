@@ -84,7 +84,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 
 ```env
 GOOGLE_API_KEY=            # from https://aistudio.google.com/apikey
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_EMBEDDING_MODEL=gemini-embedding-001
 MCP_MODE=mock
 KEPT_MCP_URL=

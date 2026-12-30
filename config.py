@@ -35,7 +35,7 @@ def get_config() -> dict:
         "app_name": _get("APP_NAME", "MeetMind AI"),
         "app_env": _get("APP_ENV", "development"),
         "google_api_key": _get("GOOGLE_API_KEY", ""),
-        "gemini_model": _get("GEMINI_MODEL", "gemini-2.5-flash"),
+        "gemini_model": _get("GEMINI_MODEL", "gemini-3.5-flash-lite"),  # 2.5-flash retired (404) per Google error 2026-12-30
         "embedding_model": _get("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
         "mcp_mode": _get("MCP_MODE", "mock").lower(),
         "kept_mcp_url": _get("KEPT_MCP_URL", ""),
