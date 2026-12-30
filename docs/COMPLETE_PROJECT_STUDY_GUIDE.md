@@ -66,7 +66,7 @@ Teams record or transcribe meetings. Knowledge gets buried:
 
 ### The 30-second pitch (say this in interviews)
 
-> "MeetMind AI answers questions across past meetings and cites the exact speaker moment each answer came from — and says when it doesn't know. Meetings arrive over MCP, are stored in SQLite as structured records, split into speaker-aware chunks, embedded into ChromaDB, and retrieved with hybrid semantic plus BM25 ranking. Gemini answers only from retrieved evidence with strictly validated citations; when Gemini is unavailable or its answer fails validation, a deterministic extractive fallback answers from the same evidence, clearly labelled. A 58-case evaluation suite measures it: 58/58 offline with zero rubric edits, and 131 automated tests pass with 89% coverage of the core modules."
+> "MeetMind AI answers questions across past meetings and cites the exact speaker moment each answer came from — and says when it doesn't know. Meetings arrive over MCP, are stored in SQLite as structured records, split into speaker-aware chunks, embedded into ChromaDB, and retrieved with hybrid semantic plus BM25 ranking. Gemini answers only from retrieved evidence with strictly validated citations; when Gemini is unavailable or its answer fails validation, a deterministic extractive fallback answers from the same evidence, clearly labelled. A 58-case evaluation suite measures it: 58/58 offline with zero rubric edits, and 135 automated tests pass with 89% coverage of the core modules."
 
 ### The capstone framing
 
@@ -91,18 +91,19 @@ The lifecycle the project followed: **design → development → testing → dep
 | Synthetic corpus | 16 meetings (`M01`–`M16`), project "Atlas Customer Portal", dated 2025-11-03 → 2025-12-20, 5 speakers |
 | Data sources | `MOCK_MCP` (real MCP over stdio — **verified**), `REAL_KEPT` (implemented, **pending external access**), `LOCAL_JSON` (explicit non-MCP fallback) |
 | LLM | Google Gemini via `google-genai`; default generation model `gemini-3.5-flash-lite`, embeddings `gemini-embedding-001`; offline fallback is deterministic |
-| Tests | **132 collected → 131 passed, 1 skipped, 0 failed** (17 test files) |
-| Coverage | **89%** statements over 8 core modules (2075 statements, 235 missed) |
+| Tests | **136 collected → 135 passed, 1 skipped, 0 failed** (17 test files) |
+| Coverage | **89%** statements over 8 core modules (2111 statements, 235 missed) |
 | Offline evaluation | **58/58** (dev 29/29, heldout 29/29, original-24 subset **24/24**), provider `local-extractive` |
 | Citation robustness | **163/163** checks across 11 adversarial scenarios |
-| Live Gemini 58-case run | **Not run** in the final cycle — no local `GOOGLE_API_KEY`; 12 mocked contract tests only |
-| Git state | Local commit on `main` only; **not pushed**, not deployed; live site still runs historical v1 code |
-| Target public config | `MCP_MODE="mock"`, `PUBLIC_DEMO=true`, `GEMINI_MODEL="gemini-3.5-flash-lite"`, `GEMINI_EMBEDDING_MODEL="gemini-embedding-001"`, existing `GOOGLE_API_KEY` preserved |
+| Live Gemini 58-case run | **Not run** — no local `GOOGLE_API_KEY`; 12 mocked contract tests plus a deployed live smoke (embeddings + summary live; tested chat fell back to labelled `extractive`) |
+| Git / CI / deployment | Pushed to `origin/main` (`1228363` + summary-prompt/docs commit); GitHub Actions run `52762763908` passed for `1228363`; deployed public demo at https://meetmind-ai-app.streamlit.app/ verified after Secrets + Reboot |
+| Applied public config | `MCP_MODE="mock"`, `PUBLIC_DEMO=true`, `GEMINI_MODEL="gemini-3.5-flash-lite"`, `GEMINI_EMBEDDING_MODEL="gemini-embedding-001"`, existing `GOOGLE_API_KEY` preserved |
 
 ### The verified numbers you should know cold
 
-- **Tests:** 131 passed + 1 skipped = 132 collected; the skip is `test_real_gemini_live_smoke_opt_in` in `tests/test_gemini_contract.py`, which only runs with `GOOGLE_API_KEY` and `MEETMIND_RUN_LIVE_TESTS=1`.
-- **Coverage:** 89% overall; per module `rag` 91%, `database` 94%, `evaluate` 90%, `insights` 95%, `llm` 90%, `mcp_client` 72%, `config` 76%, `utils` 89%.
+- **Tests:** 135 passed + 1 skipped = 136 collected; the skip is `test_real_gemini_live_smoke_opt_in` in `tests/test_gemini_contract.py`, which only runs with `GOOGLE_API_KEY` and `MEETMIND_RUN_LIVE_TESTS=1`. `test_public_demo_security.py` has 11 tests (7 public-demo/isolation + 4 live-action rate-limit tests); 21 AppTest-oriented tests total.
+- **Coverage:** 89% overall; per module `rag` 91%, `database` 94%, `evaluate` 90%, `insights` 95%, `llm` 90%, `mcp_client` 72%, `config` 76%, `utils` 92%.
+- **Live-action rate limiting:** only when `is_live()`: chat 12/min per session + 30/min app-wide; Insights summary 3/min per session + 12/min app-wide; denied requests do not consume quota or persist; in-process single replica only (not distributed); offline extractive mode unaffected.
 - **Offline eval (58 cases):** passed 58/58; retrieval 49/49; citation validity 49/49; correctness 49/49; abstention 9/9; incorrect refusal 0/49; timestamp 2/2; speaker 8/8 (all eligible denominators, N/D where 0); Recall@K 0.990; MRR 0.687; citation precision 0.411; citation coverage 0.990; evidence support 0.907; avg 27.2 ms, p95 48.6 ms.
 - **Generation modes in that run:** `extractive` 49, `abstain` 5, `guardrail` 4, `gemini` 0, `error` 0.
 - **Baseline before this cycle:** 47/58 (dev 25/29, heldout 22/29, original-24 20/24); failing positions 4, 7, 8, 16, 30, 34, 39, 42, 47, 48, 56 plus false refusals 18 and 46 = 13 positions. All fixed; **rubric JSONs unchanged vs `git HEAD`**.
@@ -237,7 +238,7 @@ If all values are equal (`hi == lo`), `_minmax` returns `0.0` for every document
 **In MeetMind (`llm.py`):**
 
 - `get_client()` builds the client lazily from `GOOGLE_API_KEY` (env or Streamlit Secrets). If no key → `None`; `is_live()` returns `get_client() is not None`.
-- `generate_text(prompt, json_mode=True)` calls the model, requesting JSON output via `config={"response_mime_type": "application/json"}`. Retries **only** HTTP 429 (rate limit): max 3 attempts with 0.5 s then 1.0 s sleep. Any non-429 exception, a raising `.text` accessor, or empty text returns `None` immediately.
+- `generate_text(prompt, json_mode=True)` calls the model, requesting JSON output via `config={"response_mime_type": "application/json"}` when `json_mode=True`. Chat answers use the JSON-mode `SYSTEM_PROMPT`; `summarize_meeting` (Insights page) uses a separate plain-text `SUMMARY_PROMPT` (explicitly "NOT JSON") with `json_mode=False`, so the summary is plain text rather than a raw JSON envelope. Retries **only** HTTP 429 (rate limit): max 3 attempts with 0.5 s then 1.0 s sleep. Any non-429 exception, a raising `.text` accessor, or empty text returns `None` immediately.
 - `embed_texts(texts)` calls the embedding model; any failure or a partial/short/empty vector causes the **whole batch** to fall back to `local_embed_batch`.
 - Only exception type names are kept in `LLM_STATS`; keys and prompts are never logged.
 
@@ -711,9 +712,9 @@ For each module: what it owns, its real functions/signatures, the one thing to s
 
 **Interview line:** "Configuration is environment-first and secret values only ever influence booleans shown in the UI — the Connection page prints `True/False`, never the key."
 
-### 8.2 `utils.py` (162 lines)
+### 8.2 `utils.py` (218 lines)
 
-**Role:** pure helper functions with no side effects.
+**Role:** helper functions (parsing, hashing, normalisation, dates, question cap) plus the in-process live-action rate limiter used by the UI before any Gemini-calling action.
 
 | Function | What it does |
 |---|---|
@@ -726,6 +727,9 @@ For each module: what it owns, its real functions/signatures, the one thing to s
 | `normalize_meeting(raw, source_mode='mock')` | Normalises raw meeting dicts from any source (aliases, participant lists, transcript/segments, structured rows); generates transcript from segments if needed; returns `None` if not a valid meeting |
 | `parse_date(s)` / `date_in_range(date_str, start=None, end=None)` | Tolerant date parsing and inclusive range filter for filters |
 | `limit_question(q, max_chars=2000)` | Caps question length at 2000 characters |
+| `RATE_LIMIT_RULES` | `chat {window_sec: 60.0, per_session: 12, global: 30}`, `summary {window_sec: 60.0, per_session: 3, global: 12}` |
+| `check_rate_limit(scope, session_key, now=None)` | Thread-safe (module `Lock`) sliding-window check over a per-session bucket `{scope}:session:{key}` and `{scope}:global` using `time.monotonic()`; prunes stale buckets; returns `(allowed, retry_after_seconds)` (ceil, min 1). Only a permitted call records a timestamp — denied calls consume no quota; callers invoke it only when `llm.is_live()` |
+| `reset_rate_limits()` | Clears all in-memory buckets (tests / explicit admin reset) |
 
 ### 8.3 `database.py` (371 lines) — class `Database`
 
@@ -766,7 +770,7 @@ For each module: what it owns, its real functions/signatures, the one thing to s
 | `get_insight` / `save_insight` | `(self, chash, itype)` / `(self, chash, itype, data)` | Summary cache keyed by `UNIQUE(content_hash, insight_type)` |
 | `close` | `(self)` | No-op/cleanup for compatibility |
 
-### 8.4 `llm.py` (164 lines)
+### 8.4 `llm.py` (171 lines)
 
 **Role:** every call to Gemini and the deterministic local embeddings pass through here. `LLM_STATS` counts calls, fallbacks and last error *category* (never secrets).
 
@@ -781,7 +785,7 @@ For each module: what it owns, its real functions/signatures, the one thing to s
 | `embedding_signature(provider, dim)` | `{provider, model, dim, version}` matching the current provider |
 | `embed_question(text)` | Embeds one query with the same provider logic |
 | `generate_text(prompt, json_mode=True)` | Returns text or `None`. Retries only 429 (max 3 attempts, sleeps 0.5 s then 1.0 s). Non-429 exception, `.text` raising (blocked/empty candidate → `resp_text:<Type>`), or empty text → immediate `None` |
-| `summarize_meeting(transcript)` | Free-text summary call for the Insights page (`transcript[:8000]`, `json_mode=False`) |
+| `summarize_meeting(transcript)` | Free-text summary call for the Insights page: `f"{SUMMARY_PROMPT}\n\nTranscript:\n{transcript[:8000]}"` with `json_mode=False`. `SUMMARY_PROMPT` explicitly asks for plain text (Markdown bullets fine), **not JSON**, with sections Discussion points, Decisions, Action items, Risks, Open questions (fixed the deployed raw JSON envelope) |
 
 ### 8.5 `insights.py` (132 lines)
 
@@ -834,17 +838,17 @@ Grouped by responsibility (signatures exactly as in code):
 
 | Screen | File | What it shows / does |
 |---|---|---|
-| AI Chat | `app.py` | Sidebar (indexed meetings, data source, generation LLM, index embeddings, public-demo notice, last sync, filters Meeting/Participant/From date/To date, `New conversation`, `Previous conversations (this session)`); suggested questions grid (8 prompts); chat history with `Mode: {mode} · {ms:.0f} ms · retrieval retry: {yes/no}` caption; expanders `Source [{id}] — {title} ({date})` with `Speaker:`, `Timestamp:`, `Evidence: "..."`, `Additional cited moments:`, `Linked structured records:`, `Source:`; `Download conversation (Markdown)`; boot logic (auto-sync, auto-index, session ownership) |
+| AI Chat | `app.py` | Sidebar (indexed meetings, data source, generation LLM, index embeddings, public-demo notice, last sync, filters Meeting/Participant/From date/To date, `New conversation`, `Previous conversations (this session)`); suggested questions grid (8 prompts); chat history with `Mode: {mode} · {ms:.0f} ms · retrieval retry: {yes/no}` caption; expanders `Source [{id}] — {title} ({date})` with `Speaker:`, `Timestamp:`, `Evidence: "..."`, `Additional cited moments:`, `Linked structured records:`, `Source:`; `Download conversation (Markdown)`; boot logic (auto-sync, auto-index, session ownership); when `llm.is_live()`, each question first calls `utils.check_rate_limit("chat", session_id)` (12/min per session + 30/min app-wide) and shows `Rate limit reached - too many questions in a short period. Please try again in N s.` without answering, persisting, or logging when denied |
 | Overview | `pages/0_Overview.py` | 5 metric cards (`Meetings`, `Indexed`, `Decisions`, `Action items`, `Risks`), `Meeting activity by month` chart, `Go to` links |
 | Meetings | `pages/1_Meetings.py` | Metrics (`Meetings in database`, `Indexed`, `Failed indexing`, `Vector chunks`); `Synchronize meetings` and `Rebuild index` buttons (disabled in public demo); toasts with fetch/index counts; `Search meetings`, `Participant filter`, expander per meeting with structured transcript |
-| Insights | `pages/2_Insights.py` | Metrics, `Meeting activity`, `Decision tracker`, `Action items` + `Download action items (CSV)`, `Risks`, `Conflict and decision history (auto-detected)`, `Meeting summaries` with `Select meeting` (labels include `meeting_id`), `Generate summary`, cache caption `Cached summary (content-hash match).`, live-failure caption, offline caption `Offline summary from stored records — no fabricated AI text.` |
+| Insights | `pages/2_Insights.py` | Metrics, `Meeting activity`, `Decision tracker`, `Action items` + `Download action items (CSV)`, `Risks`, `Conflict and decision history (auto-detected)`, `Meeting summaries` with `Select meeting` (labels include `meeting_id`), `Generate summary`, cache caption `Cached summary (content-hash match).`, live-failure caption, offline caption `Offline summary from stored records — no fabricated AI text.` When `llm.is_live()`, `Generate summary` calls `utils.check_rate_limit("summary", session_id)` (3/min per session + 12/min app-wide) before the Gemini call and shows `Rate limit reached - too many Gemini summaries in a short period. Please try again in N s.` when denied; the live call uses plain-text `SUMMARY_PROMPT` |
 | Evaluation | `pages/3_Evaluation.py` | `Dataset split` selectbox (`all`/`dev`/`heldout`), public-demo info, `Run evaluation` (disabled in public demo; calls `ev.run_evaluation(split, db=None, out_path=RESULTS)` which overwrites the committed snapshot when clicked locally), 12 metric cards with N/D, `Original 24-question baseline subset`, `Generation modes observed in saved run`, per-case table |
 | Monitoring | `pages/4_Monitoring.py` | Cards, chart, recent table, alerts, providers & storage, sync history (see §7.9 and §17) |
 | Connection | `pages/5_Connection.py` | Data source status, Gemini key configured boolean, configured models, active client, Kept URL configured boolean + transport, public demo flag, index signature, `MCP tool discovery` table with `Discover tools now` (disabled in public demo; auto-runs local mock discovery on load) |
 
-### 8.10 `tests/` (17 files, 132 tests) and `data/`
+### 8.10 `tests/` (17 files, 136 tests) and `data/`
 
-The 17 test files and their **collected** counts (sum = 132; 131 pass, 1 skip):
+The 17 test files and their **collected** counts (sum = 136; 135 pass, 1 skip):
 
 | File | Collected | Focus |
 |---|---|---|
@@ -855,11 +859,11 @@ The 17 test files and their **collected** counts (sum = 132; 131 pass, 1 skip):
 | `test_database.py` | 4 | Core meetings/conversations persistence |
 | `test_database_v2.py` | 6 | Migrations, segments, structured tables, `meeting_index_hash`, session isolation |
 | `test_evaluation_v2.py` | 28 | Evaluator units, 13 baseline positions (`test_baseline_11_failures_now_pass`), rubric-unmodified check, no-hardcoding source scan, six `test_fresh_*` fictional-dataset tests |
-| `test_gemini_contract.py` | 13 | `test_01`–`test_12` mocked Gemini contract tests + 1 opt-in live smoke test (skipped) |
+| `test_gemini_contract.py` | 13 | `test_01`–`test_12` mocked Gemini contract tests (including summary `SUMMARY_PROMPT` is plain text / not JSON) + 1 opt-in live smoke test (skipped) |
 | `test_insights_dynamic.py` | 4 | Dynamic insights from DB, foreign-dataset no-residue |
 | `test_mcp.py` | 5 | Modes, normalisation, schema-validated tool selection, sync |
 | `test_mcp_stdio.py` | 5 | Real stdio MCP server spawn and calls |
-| `test_public_demo_security.py` | 7 | `PUBLIC_DEMO` lockdowns |
+| `test_public_demo_security.py` | 11 | 7 `PUBLIC_DEMO` lockdown/isolation tests + 4 live-action rate-limit tests (2 unit: per-session window isolation/scope, global cap across new sessions with bucket pruning; 2 AppTest: chat cap 12/min per session, summary cap 3/min per session; denied requests do not consume quota or log) |
 | `test_rag.py` | 8 | Retrieval, citations, abstention, guardrails, prompt injection |
 | `test_retrieval_v2.py` | 8 | Hybrid scoring, filters, timeline widening, retry re-verification |
 | `test_transcript.py` | 5 | `parse_transcript` edge cases, `meeting_change_hash`, dates |
@@ -1361,12 +1365,13 @@ Each citation is shown in an expander labelled `Source [{id}] — {title} ({date
 | Prompt injection inside a meeting transcript ("ignore previous instructions…") | `SYSTEM_PROMPT` rule 7 (transcript is untrusted data) + `_INJECTION_STMT_RE` filters such sentences out of extractive evidence/summaries + strict citation validation; covered by unit tests and evaluation cases |
 | LLM hallucinated / invented citations or claims | strict context-cross-checked `validate_citations`; bounded retry; labelled fallback; abstention |
 | Public visitor clicks admin actions (sync, rebuild, run evaluation, discover real tools) | `PUBLIC_DEMO=true`: buttons disabled; `REAL_KEPT` coerced to `MOCK_MCP`; `MCPError` guards in three methods; reconciliation synthetic-only; retrieval/indexing/reads synthetic-only |
+| Public visitor spams live chat / summary to burn Gemini quota | `utils.check_rate_limit` when `is_live()`: chat 12/min per session + 30/min app-wide; summary 3/min per session + 12/min app-wide; denied attempts do not call Gemini, consume quota, persist a message, or log. In-process single replica only (resets on reboot; not distributed) |
 | Public instance pointed at real meeting data | `PUBLIC_DEMO` removes private `source_mode` rows from reads, retrieval and indexing; `REAL_KEPT` is coerced to `MOCK_MCP` |
 | Visitor sees another visitor's conversation | `conversations.session_id` per browser session; `get_messages` joins on it; `add_message` raises `PermissionError` before writing; `app.py` resets foreign ids. **Demo isolation, not authentication** |
 | Secret leakage in logs/UI | keys only via env/Secrets; logs record exception type names only; Connection shows booleans; `.env`, `*.db`, `data/chroma/`, `secrets.toml`, `evaluation_results_live.json` are gitignored; secret scan of the commit |
 | SQL injection | parameterised queries throughout `database.py` |
 | Oversized input | `limit_question` (2000 chars); `log_query` stores `question[:500]`; chunk `structured_text` capped at 3000 chars |
-| Unbounded cost | question cap, top-k bounds, single retry, 429-only retries, evaluation UI disabled in public demo |
+| Unbounded cost | question cap, top-k bounds, single retry, 429-only retries, evaluation UI disabled in public demo, live-action rate limits (chat 12/min session + 30/min app; summary 3/min session + 12/min app) |
 
 ### 14.2 Guardrail details (`rag.is_guardrail_request`)
 
@@ -1379,7 +1384,7 @@ Each citation is shown in an expander labelled `Source [{id}] — {title} ({date
 3. Reconciliation deletes only `mock` / `mock_mcp` / `local_json` rows (never `real`, `real_kept`, `kept`).
 4. `PUBLIC_DEMO` filters private `source_mode` rows out of `list_meetings(synthetic_only=True)`, `meeting_count(synthetic_only=True)`, Insights builders (`_syn()`), `rag.retrieve_context` and `rag.index_meetings`.
 5. UI: Meetings `Synchronize meetings` + `Rebuild index`, Evaluation `Run evaluation`, Connection `Discover tools now` are disabled; Connection still auto-lists the local mock tools; Evaluation shows the committed snapshot.
-6. Nuance to mention honestly: Insights `Generate summary` is **not** disabled in public demo — offline it yields only a labelled stored-records summary (no AI text, nothing cached); with a live Gemini key it would call Gemini for a summary, guarded only by quota. Also session isolation is not authentication.
+6. Nuance to mention honestly: Insights `Generate summary` is **not** disabled in public demo — offline it yields only a labelled stored-records summary (no AI text, nothing cached); with a live Gemini key it calls Gemini using the plain-text `SUMMARY_PROMPT` and caches the result, protected by the live-action rate limiter (`utils.check_rate_limit`: summary 3/min per session + 12/min app-wide; chat 12/min per session + 30/min app-wide; only when `is_live()`; denied requests do not consume quota or persist; in-process single replica only, not distributed). Also session isolation is not authentication. The deployed app on 2026-12-30 confirmed the public-demo state (16 synthetic meetings, 16 chunks, 4 mock tools, admin buttons disabled, 58/58 snapshot shown).
 
 ### 14.4 Privacy
 
@@ -1436,7 +1441,7 @@ Final secondary metrics: Recall@K 0.990 / MRR 0.687 / citation precision 0.411 /
 - Secondary metrics show the trade-off of the extractive fallback: it deliberately includes supporting transcript lines and linked records, so it cites **extra real meetings** (precision 0.411) and ranks first hits imperfectly (MRR 0.687). Precision was not "gamed" by trimming true context.
 - Timestamp (2) and speaker (8) denominators are small — state that when quoting 2/2 and 8/8.
 - Offline correctness had been 0.756 before this cycle with 4 original questions failing; now 24/24. The fixes were generic mechanisms (causal boost, ±1 neighbour window, person list mechanics, linked record supplements, `decision_intent`/`praise_hit` title rules, summary title targeting, synonym entry, date formatting). No answer string, name, date, meeting ID or rubric word was hardcoded; a source scan test and six fresh fictional-dataset tests (`test_fresh_*`) guard against overfitting, and the 13-position regression test (`test_baseline_11_failures_now_pass`) locks the fixes.
-- **Live Gemini numbers:** none from this cycle. The full live 58-case run was **not executed** (no local `GOOGLE_API_KEY`). Say: "Gemini behaviour is verified by 12 mocked contract tests; the real live run is externally blocked and reported separately when a key is authorized." The v1-era cloud `Mode: gemini` observation is historical and does not apply to this code.
+- **Live Gemini numbers:** none. The full live 58-case run was **not executed** (no local `GOOGLE_API_KEY`; quota not authorized). Say: "Gemini behaviour is verified by 12 mocked contract tests, and a live cloud smoke on the deployed app showed live `gemini-embedding-001` embeddings and a live Insights summary; tested chat questions fell back to labelled `extractive`/`abstain`, so live chat quality is not claimed and the full live 58-case run remains pending a local key." The v1-era cloud `Mode: gemini` observation is historical and does not apply to this code. Official Google docs confirm `gemini-3.5-flash-lite` (stable/GA, structured output/JSON) and `gemini-embedding-001` (stable text embedding, 2048-token input limit, dims 128–3072; the app requests 3072).
 
 ### 15.5 The 13 fixed baseline positions (one-line causes)
 
@@ -1466,32 +1471,37 @@ Details and exact character offsets: `docs/EVALUATION_REPORT.md` §5.
 
 | Check | Actual measured result |
 |---|---|
-| `python -m pytest tests -o addopts=` | **132 collected → 131 passed, 1 skipped, 0 failed**; skip is `test_real_gemini_live_smoke_opt_in` |
-| Coverage over 8 modules | **89%** — `rag` 91%, `database` 94%, `evaluate` 90%, `insights` 95%, `llm` 90%, `mcp_client` 72%, `config` 76%, `utils` 89% (2075 statements, 235 missed) |
+| `python -m pytest tests -o addopts=` | **136 collected → 135 passed, 1 skipped, 0 failed**; skip is `test_real_gemini_live_smoke_opt_in`; 81.91s final run |
+| Coverage over 8 modules | **89%** — `rag` 91%, `database` 94%, `evaluate` 90%, `insights` 95%, `llm` 90%, `mcp_client` 72%, `config` 76%, `utils` 92% (2111 statements, 235 missed; 118.41s with coverage) |
+| Live-action rate limiting | 4 tests in `test_public_demo_security.py` (2 unit, 2 AppTest): per-session window isolation/scope, global cap across new sessions + pruning, chat 12/min per-session cap, summary 3/min per-session cap; denied requests do not consume quota or log |
 | Fresh offline evaluation (`--out` temp path, temp DB/Chroma) | 58/58; zero per-case differences vs the committed snapshot on non-timing fields; all 13 baseline positions pass as `extractive`; latency on the fresh re-run 20.9 ms avg / 35.4 ms p95 (snapshot 27.2 / 48.6 ms; timing varies with load); snapshot verified unchanged |
 | Citation ledger | 163/163 |
 | Clean venv install (7 pins) | install OK, `pip check` clean, 65-test subset passed |
 | Fresh-checkout CI simulation | `evaluate.py` 58/58, `pytest tests/test_app.py` 11/11 |
-| Streamlit pages | 19 AppTest tests across 7 screens; real Chromium desktop (all 7 screens, 0 console errors); headless Edge CDP 390×844 mobile (no horizontal overflow; DOM geometry); real browser `PUBLIC_DEMO=true` with bogus `KEPT_MCP_URL` |
+| Streamlit pages | 21 AppTest tests across 7 screens; real Chromium desktop (all 7 screens, 0 console errors); headless Edge CDP 390×844 mobile (no horizontal overflow; DOM geometry); real browser `PUBLIC_DEMO=true` with bogus `KEPT_MCP_URL` |
+| GitHub Actions CI | Run `52762763908` for commit `1228363` completed **success** (Ubuntu, Python 3.11, pytest + offline `evaluate.py`); the final summary-prompt/docs commit verified after push |
+| Deployed app (public demo) | Verified after maintainer Secrets + Reboot: 16 synthetic meetings, 16 chunks, `Index embeddings: gemini/gemini-embedding-001` (dim 3072), 17 decisions / 18 action items / 16 risks, 4 mock MCP tools, `Public demo mode: True`, all admin buttons disabled, committed 58/58 snapshot displayed |
+| Live Gemini smoke (deployed) | Embeddings live; Insights `Generate summary` live (pre-fix output was a raw JSON envelope → plain-text `SUMMARY_PROMPT` fix); suggested chat/timeline/follow-up returned `Mode: extractive` with citations; unsupported question returned `Mode: abstain`; no validated live `Mode: gemini` chat answer observed |
 | Live Gemini 58-case | **not run** — no local key; 12 mocked contract tests pass |
 | Real Kept | **not verified** — no official access |
 
 ### 16.2 The Gemini contract tests (mocked, 12 tests)
 
-`tests/test_gemini_contract.py` patches in a `FakeGeminiClient` (zero network) to verify: `test_01` embeddings provider/model/dim and signature; `test_02` whole-batch local fallback on failed **and** partial/short/empty batches; `test_03` JSON-mode request config and model name; and (by aspect) `test_04`–`test_12`: 429-only retry/backoff vs immediate `None` on non-429, blocked/empty `.text` handling, `_parse_gemini_json` requiring `"answer"`, strict citation validation and one constrained retry, fallback mode labelled `extractive` never `gemini`, provider derivation from mode counts, index signature `space_changed` rebuild, query dimension guard. `test_real_gemini_live_smoke_opt_in` is skipped unless `GOOGLE_API_KEY` **and** `MEETMIND_RUN_LIVE_TESTS=1`.
+`tests/test_gemini_contract.py` patches in a `FakeGeminiClient` (zero network) to verify: `test_01` embeddings provider/model/dim and signature; `test_02` whole-batch local fallback on failed **and** partial/short/empty batches; `test_03` JSON-mode request config and model name plus the plain-text summary prompt (`SUMMARY_PROMPT` contains `NOT JSON`, does not contain `Return JSON`, and `summarize_meeting` passes `json_mode=False` / no JSON mime type); and (by aspect) `test_04`–`test_12`: 429-only retry/backoff vs immediate `None` on non-429, blocked/empty `.text` handling, `_parse_gemini_json` requiring `"answer"`, strict citation validation and one constrained retry, fallback mode labelled `extractive` never `gemini`, provider derivation from mode counts, index signature `space_changed` rebuild, query dimension guard. `test_real_gemini_live_smoke_opt_in` is skipped unless `GOOGLE_API_KEY` **and** `MEETMIND_RUN_LIVE_TESTS=1`. Mocked tests are never described as live Gemini.
 
 ### 16.3 Browser evidence — what exactly was done
 
 - **Desktop Chromium** (local Streamlit on port 8517): all 7 screens loaded, 0 console errors, chat answered, M07 filter, meetings sync via stdio, Connection discovered 4 tools; **did not** click `Run evaluation` (would overwrite the snapshot). Server stopped and temp profile deleted afterwards.
 - **Mobile:** headless Edge via Chrome DevTools Protocol with viewport 390×844: `innerWidth = 390`, document scroll width = 390 (no horizontal overflow), off-canvas sidebar, chat and citations usable. This was verified with DOM geometry measurements (element bounding boxes) rather than visual inspection.
-- **Public demo:** real browser against `PUBLIC_DEMO=true` on port 8518 with `KEPT_MCP_URL=https://real-kept-should-never-be-called.invalid/mcp`: 16 synthetic meetings auto-synced via stdio mock, admin buttons `disabled: true`, committed evaluation snapshot displayed, chat answered with citation `[1]`. Servers stopped, temp profiles deleted.
+- **Public demo (local):** real browser against `PUBLIC_DEMO=true` on port 8518 with `KEPT_MCP_URL=https://real-kept-should-never-be-called.invalid/mcp`: 16 synthetic meetings auto-synced via stdio mock, admin buttons `disabled: true`, committed evaluation snapshot displayed, chat answered with citation `[1]`. Servers stopped, temp profiles deleted.
+- **Deployed public demo (2026-12-30, after maintainer Secrets + Reboot):** verified at https://meetmind-ai-app.streamlit.app/ — sidebar `Indexed meetings 16`, `Vector chunks 16`, `Data source: MOCK_MCP`, `Gemini configured`, `Index embeddings: gemini/gemini-embedding-001`, public-demo caption, last sync `2026-12-30T14:01:07.470912+00:00 · fetched 16 · indexed 9 · failed 0`; Connection `Selected data source: MOCK_MCP`, connected, API key configured True, generation `gemini-3.5-flash-lite`, embedding `gemini-embedding-001`, active Gemini client initialised, `Kept MCP URL configured: False`, `Public demo mode: True`, index signature `{'provider': 'gemini', 'model': 'gemini-embedding-001', 'dim': 3072, 'version': '1'}`, 16 chunks, 4 mock MCP tools; Overview/Insights 17 decisions / 18 action items / 16 risks; Meetings 16/16 indexed, 0 failed; Evaluation committed 58/58 (`Effective provider: local-extractive`, `Original 24-question baseline subset: 24/24 passed`); admin buttons disabled; Monitoring public demo True. Live smoke: Insights `Generate summary` called Gemini live (pre-fix output visible as a raw JSON envelope, later fixed by `SUMMARY_PROMPT`); suggested chat/timeline/follow-up returned `Mode: extractive` with citations; unsupported question returned `Mode: abstain`; cross-tab session isolation held (4 messages per tab, no leaks). Full record: `docs/DEPLOYMENT_VERIFICATION_REPORT.md`.
 
 ### 16.4 What is NOT verified (state plainly)
 
 - Real **Kept** server end-to-end (no official endpoint/credentials/schema). **Mock MCP integration verified through actual MCP communication. Real Kept integration implemented but pending official access and end-to-end verification.**
-- **Live Gemini** 58-case quality/availability this cycle (no local key; quota not spent). Mocked contract tests are not a substitute for live quality numbers.
-- Docker build was not executed in this sandbox in the final cycle; the Dockerfile contents and the `/healthz` endpoint were verified locally (HTTP 200 on a local Streamlit boot) and the Cloud live state is historical v1 only.
-- Remote CI has not run yet (push not authorized).
+- **Live Gemini** 58-case quality/availability (no local key; quota not spent). Mocked contract tests are not a substitute for live quality numbers. Deployed live smoke observed Gemini embeddings and live summary generation, but tested chat questions fell back to labelled `extractive`, so no validated live `Mode: gemini` chat answer has been observed.
+- Docker build was not executed in this sandbox; the Dockerfile contents and the `/healthz` endpoint were verified locally (HTTP 200 on a local Streamlit boot). The Cloud live state at historical `43f6c75` is historical v1 context only and does not describe the current deployment.
+- Deployed summary after the `SUMMARY_PROMPT` fix: the fix is pushed and CI-verified; an optional post-redeploy browser re-check of Insights → `Generate summary` showing plain text (not a JSON envelope) was not performed before this report.
 
 ---
 
@@ -1513,16 +1523,16 @@ Details and exact character offsets: `docs/EVALUATION_REPORT.md` §5.
 
 ### 18.1 What exists
 
-- **Streamlit Community Cloud** app at `https://meetmind-ai-app.streamlit.app/` (repo `vaanijindal223/MeetMind-AI`, branch `main`, entry `app.py`). It currently serves **historical v1 cloud code**.
-- **`.github/workflows/tests.yml`:** `ubuntu-latest`, Python 3.11, installs pinned requirements, runs `python -m pytest tests -v` with `MCP_MODE: mock`, then `python evaluate.py`. No API key; no paid calls in CI.
+- **Streamlit Community Cloud** app at `https://meetmind-ai-app.streamlit.app/` (repo `vaanijindal223/MeetMind-AI`, branch `main`, entry `app.py`). It serves the **final code** in public demo mode, verified on 2026-12-30 after the maintainer applied Secrets and rebooted: 16 synthetic meetings, 16 chunks, Gemini embeddings `gemini/gemini-embedding-001` (dim 3072), 17 decisions / 18 action items / 16 risks, 4 mock MCP tools, admin buttons disabled, committed 58/58 snapshot. Full observed values: `docs/DEPLOYMENT_VERIFICATION_REPORT.md`.
+- **Git:** `origin/main` (`https://github.com/vaanijindal223/MeetMind-AI.git`) is synced with the final commits (`c2c14cf` → `a1b71ca` → `961c9fe` → `bf628bd` → `1228363` rate limiting, then the summary-prompt fix + docs). Pushed with explicit maintainer approval.
+- **`.github/workflows/tests.yml`:** `ubuntu-latest`, Python 3.11, installs pinned requirements, runs `python -m pytest tests -v` with `MCP_MODE: mock`, then `python evaluate.py`. No API key; no paid calls in CI. Run `52762763908` passed for `1228363`.
 - **`Dockerfile` (optional local container):** `python:3.11-slim`, copies requirements and code, `EXPOSE 8501`, healthcheck via `urllib.request.urlopen('http://localhost:8501/healthz')`, `CMD ["streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]`. Streamlit Cloud ignores the Dockerfile.
-- **No push, no deploy, no Secrets change in this cycle.** Final code is a **local commit on `main`** only.
 
 ### 18.2 Historical cloud state (label it historical!)
 
-Earlier cloud verification (commit `43f6c75` era, v1 code, 4 pages, 24 questions, 13/24 offline): Cloud built the repo, auto-synced 16 mock meetings, observed `gemini-embedding-001:batchEmbedContents 200 OK`; `gemini-2.5-flash` returned 404 (retired for new users), default was changed to `gemini-3.5-flash-lite`, after which the v1 app answered in `Mode: gemini`; `GET /` returned 200. This says nothing about the final code's live behaviour.
+Earlier cloud verification (commit `43f6c75` era, v1 code, 4 pages, 24 questions, 13/24 offline): Cloud built the repo, auto-synced 16 mock meetings, observed `gemini-embedding-001:batchEmbedContents 200 OK`; `gemini-2.5-flash` returned 404 (retired for new users), default was changed to `gemini-3.5-flash-lite`, after which the v1 app answered in `Mode: gemini`; `GET /` returned 200. This applies only to that v1 era, not the final code (whose live smoke is recorded in `docs/DEPLOYMENT_VERIFICATION_REPORT.md`).
 
-### 18.3 Target public configuration (requires maintainer approval)
+### 18.3 Applied public configuration (Secrets saved and app rebooted 2026-12-30)
 
 ```toml
 # keep the EXISTING GOOGLE_API_KEY line/value untouched
@@ -1532,14 +1542,14 @@ GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
 ```
 
-**Save → wait ~1 minute → Reboot app.** Reboot clears ephemeral SQLite/Chroma; next visit auto-syncs 16 synthetic meetings via stdio mock and auto-builds a compatible index. **Do not click Rebuild in `PUBLIC_DEMO=true`** (disabled); the old instruction "Rebuild index once" is obsolete. Verify `Mode: gemini` only if the caption actually shows it after asking a question; otherwise the labelled `extractive` fallback is running.
+**Save → wait ~1 minute → Reboot app.** Reboot clears ephemeral SQLite/Chroma; next visit auto-syncs 16 synthetic meetings via stdio mock and auto-builds a compatible index. **Do not click Rebuild in `PUBLIC_DEMO=true`** (disabled); the old instruction "Rebuild index once" is obsolete. Verify `Mode: gemini` only if the caption actually shows it after asking a question; otherwise the labelled `extractive` fallback is running. Observed on the deployed app: suggested chat questions/timeline/follow-up returned `Mode: extractive` with citations, unsupported question returned `Mode: abstain`; live `Generate summary` invoked Gemini (pre-fix output was a raw JSON envelope; the plain-text `SUMMARY_PROMPT` fix is pushed). Never modify production Secrets or reboot the deployed app without maintainer authorization.
 
 ### 18.4 Local commands
 
 ```powershell
 # from MeetMind-AI\
 .\.venv\Scripts\python.exe -m streamlit run app.py        # http://localhost:8501
-.\.venv\Scripts\python.exe -m pytest tests -o addopts=    # 131 passed, 1 skipped
+.\.venv\Scripts\python.exe -m pytest tests -o addopts=    # 135 passed, 1 skipped (136 collected)
 .\.venv\Scripts\python.exe -m pytest tests --cov=rag --cov=database --cov=mcp_client --cov=insights --cov=utils --cov=llm --cov=evaluate --cov=config --cov-report=term-missing
 .\.venv\Scripts\python.exe evaluate.py --out $env:TEMP\final_offline_eval.json   # does not overwrite the committed snapshot
 .\.venv\Scripts\python.exe mock_mcp_server.py             # optional: run the stdio mock MCP server
@@ -1563,28 +1573,29 @@ Windows sandbox notes: use `python -m streamlit` / `python -m pytest` rather tha
 | `top_k` widens to 12 for list/timeline; cap 1/meeting for timeline | cross-meeting questions need breadth; timelines need meeting diversity | more context chunks; meeting-level citation precision drops; slower prompt |
 | Chunk 400 words / 60 overlap, `_tail` excluded from citations | fit context, keep boundary sentences intact, avoid duplicate evidence | chunks may still mix topics; hard split at 400 words can split a unit (word-level fallback) |
 | Explicit three data modes; MCP stdio for mock | prove real protocol behaviour offline; never fake an integration | a child process per sync; MCP overhead; REAL_KEPT unknown until access exists |
-| `PUBLIC_DEMO` coercion + guards + synthetic-only reads | a public visitor must never reach a configured real server or real rows | demo only; not auth; Insights summary button still enabled |
+| `PUBLIC_DEMO` coercion + guards + synthetic-only reads | a public visitor must never reach a configured real server or real rows | demo only; not auth; Insights summary button still enabled but live calls are rate-limited (3/min session + 12/min app-wide) |
+| Live-action rate limiter (`utils.check_rate_limit`) | stop public chat/summary from burning the shared Gemini quota | in-process single replica only (not distributed; resets on reboot); offline extractive mode unaffected; session key is browser session id, not authentication |
 | Session-scoped conversations (`session_id`) | stop accidental cross-visitor chat history on shared public demo | not authentication; DB access bypasses it; legacy rows invisible |
 | Two meeting hashes (change vs index) | avoid needless re-embedding; catch stale chunks | two concepts to explain; summary edits change `content_hash` but not `index_hash` |
 | Embed-first, reset only after success | never lose a working index on provider outage | if provider changes mid-index the whole collection resets (by design) |
 | Evaluate offline by default; live output to gitignored file | committed numbers are reproducible for anyone; no accidental mixing | live quality requires a key and a separate run |
 | Streamlit | fastest path to 7 data screens in Python | limited frontend control, rerun model, deprecation warnings |
-| AI-assisted development with human verification | speed on boilerplate + tests | must verify everything; the log `docs/AI_USAGE_AND_MISTAKES.md` lists 18 real mistakes that were caught |
+| AI-assisted development with human verification | speed on boilerplate + tests | must verify everything; the log `docs/AI_USAGE_AND_MISTAKES.md` lists 19 real mistakes that were caught |
 
 ---
 
 ## 20. Limitations, blockers and roadmap
 
-**Externally blocked / not done**
+**Pending external access / quota**
 
-- Full live 58-case Gemini evaluation: not executed in the final cycle (no local `GOOGLE_API_KEY`; quotas not spent); mocked contract tests only.
+- Full live 58-case Gemini evaluation: not executed (no local `GOOGLE_API_KEY`; quota not authorized); mocked contract tests plus deployed live smoke only (embeddings + summary live; tested chat fell back to labelled `extractive`, so live `Mode: gemini` chat quality remains unverified).
 - Real Kept MCP: no official endpoint/credentials/schema. Mock MCP integration verified through actual MCP communication. Real Kept integration implemented but pending official access and end-to-end verification.
-- Push/deploy + production Secrets (`MCP_MODE="mock"`, `PUBLIC_DEMO=true`): awaiting maintainer approval; the public URL lags behind.
 
 **Architectural limits**
 
 - Single-instance SQLite + embedded ChromaDB; ephemeral storage on Streamlit Community Cloud (auto-resync on empty DB); no horizontal scaling.
 - Session isolation is not authentication; real accounts, per-user ownership and encryption are prerequisites for real/private data.
+- The live-action rate limiter (`utils.check_rate_limit`) is in-process only — it protects a single Streamlit Cloud process (chat 12/min session + 30/min app; summary 3/min session + 12/min app), resets on restart/reboot, and is not distributed across replicas.
 - Monitoring is instance-global, latest 500 logs, no token/cost tracking; UI catch-all errors are not logged to `query_logs`.
 - Local MCP server is unreachable from the cloud; a real Kept deployment needs a publicly reachable endpoint.
 
@@ -1592,10 +1603,11 @@ Windows sandbox notes: use `python -m streamlit` / `python -m pytest` rather tha
 
 - Offline answers are extractive (verbatim + labelled records); citation precision 0.411 and MRR 0.687; timestamp/speaker denominators small (2 and 8 eligible).
 - Conflict detection is shared-topic + resolution-marker heuristics, not formal contradiction detection.
-- Insights `Generate summary` stays enabled in public demo (offline = labelled stored-records summary only).
+- Insights `Generate summary` stays enabled in public demo (offline = labelled stored-records summary only; live = Gemini plain-text summary under the rate limiter).
+- Live chat on tested deployed prompts returned labelled `extractive`; the post-redeploy plain-text summary output was not re-checked in a browser before this report.
 - Minor UX leftovers: page titles not renamed, `use_container_width` deprecation warnings, weak conflict pairs possible.
 
-**Roadmap**: push + secrets after approval; authorized local live evaluation; official Kept access and adapter verification; Postgres + hosted vector store; authentication and per-user ownership; streaming answers; reranker; richer conflict semantics; per-meeting backfill with provenance review.
+**Roadmap**: authorized local live evaluation; official Kept access and adapter verification; post-redeploy summary re-check; distributed rate limiting; Postgres + hosted vector store; authentication and per-user ownership; streaming answers; reranker; richer conflict semantics; per-meeting backfill with provenance review.
 
 ---
 
@@ -1746,7 +1758,7 @@ With `context` (production): rebuilds ground truth from each actual chunk — th
 Defence in depth: `SYSTEM_PROMPT` rule 7 tells Gemini transcripts are untrusted data; `_INJECTION_STMT_RE` removes instruction-like sentences from extractive evidence and summaries; strict `validate_citations` rejects any output not supported by real evidence; guardrail tests and evaluation cases cover user-side and transcript-side injection.
 
 **Q45. What does `PUBLIC_DEMO=true` actually do?**
-(1) `MeetingClient.__init__` coerces `REAL_KEPT` to `MOCK_MCP`; (2) `MCPError` guards in `_transport_cm`, `discover_tools`, `sync_meetings`; (3) reconciliation only deletes `mock`/`mock_mcp`/`local_json` rows; (4) `synthetic_only` reads, Insights `_syn()`, retrieval and indexing exclude private source modes; (5) Meetings sync/rebuild, Evaluation Run, Connection Discover disabled; Connection auto-discovers local mock tools and shows the caption about local mock only; Evaluation shows the committed snapshot. Nuance: Insights `Generate summary` remains enabled (offline = labelled stored-records summary, nothing cached; live would call Gemini for a summary).
+(1) `MeetingClient.__init__` coerces `REAL_KEPT` to `MOCK_MCP`; (2) `MCPError` guards in `_transport_cm`, `discover_tools`, `sync_meetings`; (3) reconciliation only deletes `mock`/`mock_mcp`/`local_json` rows; (4) `synthetic_only` reads, Insights `_syn()`, retrieval and indexing exclude private source modes; (5) Meetings sync/rebuild, Evaluation Run, Connection Discover disabled; Connection auto-discovers local mock tools and shows the caption about local mock only; Evaluation shows the committed snapshot. Nuance: Insights `Generate summary` remains enabled (offline = labelled stored-records summary, nothing cached; live = Gemini plain-text summary via `SUMMARY_PROMPT`, cached, protected by `utils.check_rate_limit` at 3/min per session + 12/min app-wide; chat is limited to 12/min per session + 30/min app-wide; denied requests do not consume quota or persist; in-process single replica only).
 
 **Q46. How are conversations isolated between visitors?**
 `conversations.session_id` = per-browser-session `uuid4().hex`; `list_conversations(session_id)` filters; `owns_conversation(conv_id, session_id)` checks; `get_messages(conv_id, session_id)` joins on it; `add_message(..., session_id=…)` raises `PermissionError("Conversation does not belong to this session")` before any write; `app.py` resets foreign conversation ids on rerun. It is **demo isolation, not authentication** — say that explicitly.
@@ -1772,10 +1784,10 @@ v1: free retrieval credit when no meeting expected, citation credit for uncited 
 By generic mechanisms: causal boost + ±1 neighbour window (pos 4); top_k 12, dynamic person matching, round-robin, action-record supplements (pos 7, 8, 30, 34, 42); decision intent + title-anchored decision floor (18); praise_hit + title floor (46); summary title targeting (47, 48); synonym lead→responsible + role boost (56); structured record linking for MFA/Multi-factor without an acronym bridge (16); linked record for digit/word mismatch (39). Guarded by `test_baseline_11_failures_now_pass` (13 positions), `test_rubric_files_unmodified_against_git_head`, `test_no_hardcoded_answers_names_dates_or_meeting_ids_in_rag`, and six `test_fresh_*` fictional-dataset tests.
 
 **Q53. What tests exist and what do they prove?**
-132 collected across 17 files: unit tests (transcript, chunking, DB migrations, strict citations, retrieval v2, insights foreign dataset), integration (real stdio MCP, 12 mocked Gemini contract tests, public-demo security), adversarial citation robustness (11 scenarios → 163/163), evaluator tests (28 collected), 19 AppTest UI tests. Result: 131 passed, 1 skipped (opt-in live smoke), 0 failed; coverage 89% over 8 modules. Real browsers: desktop, mobile DOM geometry, public-demo run.
+136 collected across 17 files: unit tests (transcript, chunking, DB migrations, strict citations, retrieval v2, insights foreign dataset), integration (real stdio MCP, 12 mocked Gemini contract tests including the plain-text summary prompt, public-demo security/rate-limit), adversarial citation robustness (11 scenarios → 163/163), evaluator tests (28 collected), 21 AppTest UI tests. Result: 135 passed, 1 skipped (opt-in live smoke), 0 failed; coverage 89% over 8 modules (`rag` 91%, `database` 94%, `evaluate` 90%, `insights` 95%, `llm` 90%, `mcp_client` 72%, `config` 76%, `utils` 92%; 2111 statements, 235 missed). Real browsers: desktop, mobile DOM geometry, local public-demo run, and the deployed public demo. GitHub Actions run `52762763908` passed for `1228363`.
 
 **Q54. Why is one test skipped, and what is mocked vs live?**
-`test_real_gemini_live_smoke_opt_in` only runs when `GOOGLE_API_KEY` and `MEETMIND_RUN_LIVE_TESTS=1` are set; no local key was available. The 12 `test_gemini_contract.py` tests run with `FakeGeminiClient` and zero network — they prove code-contract behaviour, not live model quality. No live 58-case Gemini run this cycle.
+`test_real_gemini_live_smoke_opt_in` only runs when `GOOGLE_API_KEY` and `MEETMIND_RUN_LIVE_TESTS=1` are set; no local key was available. The 12 `test_gemini_contract.py` tests run with `FakeGeminiClient` and zero network — they prove code-contract behaviour, not live model quality. No live 58-case Gemini run was executed. On the deployed app, live smoke showed Gemini embeddings (`gemini/gemini-embedding-001`, dim 3072) and live `Generate summary`; tested chat questions returned labelled `Mode: extractive`/`Mode: abstain`, so no validated live `Mode: gemini` chat answer has been observed.
 
 **Q55. How do you know the tests aren't just tuned to the sample dataset?**
 Six `test_fresh_*` tests use fresh fictional meetings/people; `tests/test_insights_dynamic.py` checks a foreign dataset leaves no Atlas residue; a source scan test forbids hardcoded meeting IDs, names or dates in `rag.py`; the 11 citation scenarios use synthetic edge cases; the 13 baseline positions are verified through the same strict evaluator against an isolated temp DB/Chroma seeded by real sync.
@@ -1783,10 +1795,10 @@ Six `test_fresh_*` tests use fresh fictional meetings/people; `tests/test_insigh
 ### G. Operations, deployment, design and debugging (Q56–Q60)
 
 **Q56. How is the app deployed and monitored?**
-Streamlit Community Cloud from GitHub `main` (CI on GitHub Actions: Ubuntu, Python 3.11, `MCP_MODE=mock`, pytest + evaluate). Dockerfile optional for local containers (Cloud ignores it). Monitoring page computes cards/chart/table/alerts from SQLite logs. Final commit is local only; push + Secrets + Reboot await approval.
+Streamlit Community Cloud from GitHub `main` (CI on GitHub Actions: Ubuntu, Python 3.11, `MCP_MODE=mock`, pytest + evaluate; run `52762763908` passed for `1228363`). Dockerfile optional for local containers (Cloud ignores it). Monitoring page computes cards/chart/table/alerts from SQLite logs. The final code is pushed and the deployed app was re-verified in public demo mode after the maintainer applied Secrets and rebooted (16 synthetic meetings, 16 Gemini-embedded chunks, 17/18/16 structured counts, 4 mock tools, admin buttons disabled, committed 58/58 snapshot).
 
 **Q57. What is the exact deployment sequence for the public demo?**
-After approval: `git push origin main`; in Streamlit Secrets set `MCP_MODE = "mock"`, `PUBLIC_DEMO = true`, `GEMINI_MODEL = "gemini-3.5-flash-lite"`, `GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"` and preserve the existing `GOOGLE_API_KEY`; Save → wait ~1 minute → Reboot app; next visit auto-syncs and auto-indexes; do **not** click Rebuild (disabled under `PUBLIC_DEMO=true`); check the per-answer caption to see whether `gemini` or the labelled `extractive` fallback answered.
+Applied 2026-12-30 with maintainer approval: `git push origin main`; in Streamlit Secrets set `MCP_MODE = "mock"`, `PUBLIC_DEMO = true`, `GEMINI_MODEL = "gemini-3.5-flash-lite"`, `GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"` and preserve the existing `GOOGLE_API_KEY`; Save → wait ~1 minute → Reboot app; next visit auto-syncs and auto-indexes; do **not** click Rebuild (disabled under `PUBLIC_DEMO=true`); check the per-answer caption to see whether `gemini` or the labelled `extractive` fallback answered. Do not change Secrets or reboot without maintainer authorization.
 
 **Q58. Why doesn't `start_timestamp` fill in missing citation timestamps?**
 Because the real chunk moments come from `segments_json`; if a segment has no timestamp, the honest display is "Timestamp unavailable". The chunk-level fallback applies only when `segments_json` is absent and no custom moment exists — never borrow another moment's timestamp.
@@ -1795,7 +1807,7 @@ Because the real chunk moments come from `segments_json`; if a segment has no ti
 The L2-vs-cosine vector-space bug: the collection used L2 distance while code treated `1 - distance` as similarity; ranking inverted and the least relevant chunk ranked first, yet tests passed and answers had citations. Found by reproducing a low retrieval score and inspecting one concrete ranked list (M04 ranked above M15). Fixed with a versioned cosine collection and proper min-max. Other strong candidates: evaluator provider mislabelling + false refusals passing; PUBLIC_DEMO escape hatches; mixed-dimension embedding vectors; raw JSON leak from the Gemini parser. The lesson: green tests and plausible-looking answers are not verification.
 
 **Q60. What are the limitations and what would you do next?**
-Externally blocked: live Gemini 58-case run (no local key), Real Kept end-to-end (no access), push/deploy. Architectural: single-instance SQLite/Chroma, ephemeral cloud storage, session isolation ≠ auth, monitoring instance-global/last 500. Quality: extractive answers are inclusive verbatim citations (MRR 0.687, citation precision 0.411), small timestamp/speaker denominators, heuristic conflict detection. Next: approved deployment + authorized live evaluation, official Kept access, Postgres + hosted vectors, authentication, streaming/reranking, richer conflict semantics.
+Pending external access: live Gemini 58-case run (no local key / quota authorization; live smoke showed embeddings + summary live, chat fell back to labelled extractive), Real Kept end-to-end (no official access). Architectural: single-instance SQLite/Chroma, ephemeral cloud storage, session isolation ≠ auth, in-process rate limiter only (single replica, not distributed), monitoring instance-global/last 500. Quality: extractive answers are inclusive verbatim citations (MRR 0.687, citation precision 0.411), small timestamp/speaker denominators, heuristic conflict detection. Next: authorized live evaluation, official Kept access, post-redeploy summary re-check, distributed rate limiting, Postgres + hosted vectors, authentication, streaming/reranking, richer conflict semantics.
 
 ---
 
@@ -1832,7 +1844,9 @@ Externally blocked: live Gemini 58-case run (no local key), Real Kept end-to-end
 | **`input_schema`** | JSON schema of a tool's arguments (`inputSchema` fallback) |
 | **`MOCK_MCP` / `REAL_KEPT` / `LOCAL_JSON`** | Three data modes: stdio mock (verified) / Kept adapter (pending) / raw JSON (not MCP) |
 | **`PUBLIC_DEMO`** | Mode that forces synthetic data, coerces real mode, disables admin actions |
-| **`session_id`** | Random id per browser session; scopes conversations (demo isolation, not auth) |
+| **`session_id`** | Random id per browser session; scopes conversations and rate-limit buckets (demo isolation, not auth) |
+| **`SUMMARY_PROMPT`** | Dedicated plain-text prompt for Insights summaries (explicitly "NOT JSON"); separate from the JSON-mode `SYSTEM_PROMPT` used for chat answers |
+| **Live-action rate limiter** | `utils.check_rate_limit`: in-process thread-safe sliding window applied only when `is_live()`; chat 12/min per session + 30/min app-wide, summary 3/min per session + 12/min app-wide; denied calls consume no quota and persist nothing |
 | **`content_hash`** | SHA-256 first 16 hex chars — universal fingerprint |
 | **`meeting_change_hash`** | Hash over 7 meeting fields → sync dedup (`meetings.content_hash`) |
 | **`meeting_index_hash`** | Hash over embedded/filterable chunk content → index freshness (`index_hash`) |
@@ -1885,7 +1899,8 @@ Externally blocked: live Gemini 58-case run (no local key), Real Kept end-to-end
 | Chroma collection | `meetmind_meetings`, `hnsw:space=cosine`, `meetmind_version="5"` |
 | Default models | `gemini-3.5-flash-lite`, `gemini-embedding-001` |
 | Eval dataset | 58 cases (dev 29, heldout 29; original 24 inside) |
-| Tests | 132 collected, 131 pass, 1 skip, 0 fail; coverage 89% over 8 modules |
+| Rate limits (live Gemini only) | chat 12/min per session + 30/min app-wide; summary 3/min per session + 12/min app-wide; in-process single replica only; offline extractive mode unaffected |
+| Tests | 136 collected, 135 pass, 1 skip, 0 fail; coverage 89% over 8 modules (`utils` 92%, 2111 statements, 235 missed) |
 | Citation ledger | 163/163 over 11 scenarios |
 | Synthetic corpus | 16 meetings `M01`–`M16`, 2025-11-03 → 2025-12-20 |
 
@@ -1904,12 +1919,12 @@ Externally blocked: live Gemini 58-case run (no local key), Real Kept end-to-end
 | Citations | 1-based chunk index; `make_citations`; real moments; "Timestamp unavailable"; strict `validate_citations(context=ctx)`; 163/163 |
 | Gemini failures | 429-only retry; non-429/blocked/empty `.text` → `None`; parse requires `"answer"`; 1 retry on validation failure; label `extractive`, never `gemini` |
 | Embeddings | whole-batch local fallback; embed-first; `space_changed` reset only after success; query dim guard `[]`; signature in SQLite; version `"5"` |
-| PUBLIC_DEMO | coercion, 3 `MCPError` guards, synthetic-only reconciliation/reads/index/retrieval, disabled buttons, local mock discovery, committed snapshot; Insights summary nuance; not auth |
+| PUBLIC_DEMO | coercion, 3 `MCPError` guards, synthetic-only reconciliation/reads/index/retrieval, disabled buttons, local mock discovery, committed snapshot; Insights summary nuance; not auth; live calls rate-limited (chat 12/min session + 30/min app; summary 3/min session + 12/min app; in-process only) |
 | Eval | 58 cases; strict pass; N/D; derived provider; 58/58, dev 29/29, heldout 29/29, orig 24/24; secondary 0.990/0.687/0.411/0.907 |
-| Tests | 132 → 131+1 skip; 89% over 8 modules; real stdio MCP; 12 mocked Gemini; 163/163; 7 security; 19 AppTest; clean venv; CI simulation |
-| Live Gemini | NOT run this cycle (no local key); 12 mocked contract tests; opt-in smoke skipped; report separately |
+| Tests | 136 → 135+1 skip; 89% over 8 modules (2111 stmts, 235 missed; `utils` 92%); real stdio MCP; 12 mocked Gemini incl. summary prompt; 163/163; 11 security/rate-limit (7+4); 21 AppTest; clean venv; CI simulation; GitHub Actions run `52762763908` passed |
+| Live Gemini | full 58-case NOT run (no local key); 12 mocked contract tests; opt-in smoke skipped; deployed smoke: embeddings + summary live, tested chat returned labelled `extractive`/`abstain` (no validated live `Mode: gemini` chat); official docs confirm `gemini-3.5-flash-lite` + `gemini-embedding-001` |
 | Real Kept | verbatim sentence: Mock MCP integration verified through actual MCP communication. Real Kept integration implemented but pending official access and end-to-end verification. |
-| Deployment | local commit only; not pushed; Cloud runs historical v1; push + Secrets + Reboot after approval; Rebuild disabled in PUBLIC_DEMO |
+| Deployment | pushed to `origin/main` and CI-passing; Streamlit Secrets applied by maintainer (`MCP_MODE=mock`, `PUBLIC_DEMO=true`, models, existing key preserved) + Reboot; deployed app verified (16 synthetic meetings, 16 chunks dim 3072, 17/18/16, 4 mock tools, admin buttons disabled, 58/58 snapshot); Rebuild disabled in PUBLIC_DEMO; plain-text summary fix pushed |
 | Worst bug | L2-vs-cosine inverted ranking; found by concrete ranked-list inspection; versioned cosine fix |
 | Score | 8.5/10 self-assessment with stated deductions |
 
@@ -1925,9 +1940,9 @@ Externally blocked: live Gemini 58-case run (no local key), Real Kept end-to-end
 
 **4. Trust (60 s).** "Citations are 1-based chunk indices; each citation carries the real transcript moment — speaker, role, timestamp, segment id, excerpt — and linked records. Missing timestamp says 'Timestamp unavailable'. Validation rebuilds ground truth from the actual chunk so forged IDs, wrong speakers, wrong times or unsupported claims fail. Offline extractive answers come only from real sentences and real records; transcript injection sentences are filtered. Guardrail questions are refused before retrieval."
 
-**5. Evidence (60 s).** "Offline evaluation: 58/58, dev 29/29, heldout 29/29, original 24/24 versus historical 13/24 v1 and 47/58 session-start. 13 failing positions fixed by generic mechanisms with zero rubric edits. Secondary metrics disclosed: Recall@K 0.990, MRR 0.687, citation precision 0.411, evidence support 0.907. Tests: 132 collected, 131 pass, 1 skipped opt-in live test, 0 fail; 89% coverage over 8 modules; 163/163 citation checks; 7 public-demo security tests; 19 AppTest plus real desktop, mobile and public-demo browser runs."
+**5. Evidence (60 s).** "Offline evaluation: 58/58, dev 29/29, heldout 29/29, original 24/24 versus historical 13/24 v1 and 47/58 session-start. 13 failing positions fixed by generic mechanisms with zero rubric edits. Secondary metrics disclosed: Recall@K 0.990, MRR 0.687, citation precision 0.411, evidence support 0.907. Tests: 136 collected, 135 pass, 1 skipped opt-in live test, 0 fail; 89% coverage over 8 modules; 163/163 citation checks; 11 public-demo security/rate-limit tests; 21 AppTest plus real desktop, mobile and public-demo browser runs. The code is pushed, GitHub Actions passed, and the deployed public demo was re-verified after a Secrets update and Reboot: 16 synthetic meetings, 16 Gemini-embedded chunks, 4 mock MCP tools, admin buttons disabled, committed 58/58 snapshot."
 
-**6. Honesty (40 s).** "Not verified this cycle: live Gemini 58-case run — no local key, only 12 mocked contract tests; Real Kept — no access. Mock MCP integration verified through actual MCP communication. Real Kept integration implemented but pending official access and end-to-end verification. And the final commit is local only — not pushed, not deployed; the live site still runs historical v1 code. Those are the first items on the roadmap, pending approval."
+**6. Honesty (40 s).** "Not verified: the live Gemini 58-case run — no local key, only 12 mocked contract tests plus a deployed live smoke where Gemini embeddings and a live summary worked, but tested chat questions fell back to labelled extractive/abstain, so no validated live Gemini chat answer is claimed. Real Kept — no official access yet. Mock MCP integration verified through actual MCP communication. Real Kept integration implemented but pending official access and end-to-end verification. Also disclosed: the live-action rate limiter is in-process only, and it's session isolation, not authentication."
 
 **7. One bug story (20 s).** "The most serious bug: the Chroma collection used L2 distance while the code treated scores as cosine similarity. Ranking inverted; tests still passed. Found by inspecting one ranked list. Fixed with a versioned cosine collection. Lesson: green tests are not proof — inspect concrete outputs."
 

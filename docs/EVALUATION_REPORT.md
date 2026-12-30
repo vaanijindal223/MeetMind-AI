@@ -64,7 +64,7 @@ Target check (user target: correctness ≥85% prefer ≥90%, retrieval >95%, cit
 - Retrieval hit: **49/49 = 100%** (>95% met).
 - Citation validity: **49/49 = 100%** (>95% met); citation robustness **163/163 = 100%**.
 - Abstention: **9/9 = 100%** (>90% met).
-- Tests: **131 passed, 1 skipped (opt-in live smoke), 0 failed** of 132.
+- Tests: **135 passed, 1 skipped (opt-in live smoke), 0 failed** of 136.
 
 ### Top-level provenance of `data/evaluation_results.json`
 
@@ -115,8 +115,10 @@ Every row below was re-traced in an **isolated temporary SQLite DB + temporary C
 
 ### 6.1 Live execution status in this cycle
 
-- **Full live 58-case Gemini evaluation this cycle: NOT RUN (externally blocked locally).** There is no `GOOGLE_API_KEY` in the local environment (the earlier screenshot-exposed key was rotated; this session never requested or printed a key) and remote Streamlit Secrets were not accessed or modified. No live Gemini score is claimed or estimated.
+- **Full live 58-case Gemini evaluation: NOT RUN (blocked locally; not authorized for quota).** There is no `GOOGLE_API_KEY` in the local environment (the earlier screenshot-exposed key was rotated; this session never requested or printed a key). Remote Streamlit Secrets were updated by the maintainer only (this agent never read, printed, or changed secret values). No live Gemini evaluation score is claimed or estimated, and no `data/evaluation_results_live.json` exists.
 - `gemini_client_configured` is `false` in `data/evaluation_results.json`; `llm_stats` in that file shows `gen_calls = 0`, `embed_calls = 0`, confirming zero Gemini API calls were made for the committed 58/58 snapshot.
+- **Official model support verified (Google documentation):** `gemini-3.5-flash-lite` is a stable/GA Gemini model that supports structured output/JSON; `gemini-embedding-001` is a stable text embedding model with a 2048-token input limit and flexible output dimensions (128–3072); the app requests dim 3072.
+- **Live cloud smoke on the final deployed code (NOT the 58-case evaluation; details in `docs/DEPLOYMENT_VERIFICATION_REPORT.md`):** after the maintainer set Secrets and rebooted, the deployed app indexed 16 synthetic chunks with live `gemini/gemini-embedding-001` embeddings (signature dim 3072), and Insights `Generate summary` called Gemini live and returned a Gemini-generated summary (pre-fix output appeared as a raw JSON envelope; the dedicated plain-text `SUMMARY_PROMPT` fix is committed and pushed). Suggested chat questions about the deployment deadline, its timeline, and a follow-up returned labelled `Mode: extractive` with valid citations; an unsupported question returned `Mode: abstain`. **No validated live `Mode: gemini` chat answer was observed**, so live Gemini chat quality remains unverified pending a full live evaluation.
 
 ### 6.2 Mocked Gemini contract tests (12 passing — NOT live Gemini)
 
@@ -128,7 +130,7 @@ Exact test function names (prefixes `test_01`…`test_12`) in `tests/test_gemini
 |---|---|---|
 | `test_01_embeddings_gemini_provider_model_and_dimension` | Gemini embeddings provider/model/dimension and `embedding_signature` (`provider`, `model`, `dim`, `version`) | ✅ Mocked pass |
 | `test_02_embeddings_failed_or_partial_batch_fall_back_to_local` | Whole-batch local fallback on a **failed** batch **and** on a **partial/short/empty vector** batch — never mixes local 384-dim vectors into a Gemini batch | ✅ Mocked pass |
-| `test_03_generation_json_mode_and_model_config` | JSON mode requested via `config={"response_mime_type": "application/json"}` and configured model name (`gemini-3.5-flash-lite` default) passed | ✅ Mocked pass |
+| `test_03_generation_json_mode_and_model_config` | JSON mode requested via `config={"response_mime_type": "application/json"}` and configured model name (`gemini-3.5-flash-lite` default) passed; `summarize_meeting` uses the plain-text `SUMMARY_PROMPT` (contains `NOT JSON`, no `Return JSON`, no JSON `response_mime_type`) | ✅ Mocked pass |
 | `test_04_invalid_blocked_empty_and_server_error_responses` | Invalid JSON, blocked/raising `.text`, empty text, and HTTP-500 responses → `None` immediately (`last_error` set to category like `resp_text:...` / `empty_or_invalid_response`, no non-429 retry sleep; raw JSON payload without `"answer"` never surfaced as answer text) | ✅ Mocked pass |
 | `test_05_rate_limit_429_bounded_backoff_and_extractive_fallback` | HTTP 429 rate limits retried with bounded backoff (max 3 attempts, 0.5s / 1.0s sleeps) then fall back to `extractive` (never labelled `gemini`) | ✅ Mocked pass |
 | `test_06_citation_gate_retries_once_then_falls_back` | Invalid citations trigger at most **one** constrained Gemini retry, then labelled `extractive` fallback | ✅ Mocked pass |
@@ -143,7 +145,7 @@ Plus `test_real_gemini_live_smoke_opt_in`: **1 skipped** in normal runs — runs
 
 ### 6.3 Historical v1-era live cloud verification (context only — not current final code)
 
-On 2026-12-30 (before this cycle's final changes), the then-deployed v1 cloud build was observed by the user and recorded in earlier logs/reports: embeddings `gemini-embedding-001:batchEmbedContents` returned HTTP `200 OK`; initial generation returned `404` because `gemini-2.5-flash` was retired for new users; after changing default `GEMINI_MODEL` to `gemini-3.5-flash-lite` (historical commit `43f6c75`) the live v1 app answered with footer **`Mode: gemini`** and valid citations (deadline evolution Dec 20 → Dec 25 → Dec 30). That observation applies to historical commit `43f6c75` on https://meetmind-ai-app.streamlit.app/, **not** to the final local code (which has not been pushed or run live on cloud).
+On 2026-12-30 (before this cycle's final changes), the then-deployed v1 cloud build was observed by the user and recorded in earlier logs/reports: embeddings `gemini-embedding-001:batchEmbedContents` returned HTTP `200 OK`; initial generation returned `404` because `gemini-2.5-flash` was retired for new users; after changing default `GEMINI_MODEL` to `gemini-3.5-flash-lite` (historical commit `43f6c75`) the live v1 app answered with footer **`Mode: gemini`** and valid citations (deadline evolution Dec 20 → Dec 25 → Dec 30). That observation applies to historical commit `43f6c75` on https://meetmind-ai-app.streamlit.app/, **not** to the final code. The final code is now deployed and was re-verified in public demo mode (see §6.1 and `docs/DEPLOYMENT_VERIFICATION_REPORT.md`), but the full live 58-case evaluation still has not been run.
 
 ### 6.4 How to run a live evaluation safely and where results go
 

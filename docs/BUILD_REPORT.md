@@ -131,44 +131,64 @@ The project has since gone through a senior-review cycle (real MCP over stdio
 in mock mode with three explicit data modes, moment-level strict citations,
 cosine-correct hybrid retrieval, dynamic DB-only insights, v2 schema with
 migrations and session ownership, monitoring and connection pages, CI +
-Dockerfile) and then a final hardening/verification cycle. Current measured
-state — all local, offline unless labelled otherwise:
+Dockerfile) and then a final hardening/verification/deployment cycle. Current
+measured state — offline unless labelled live/deployed:
 
-- **Tests:** 132 collected → **131 passed, 1 skipped, 0 failed** (skip = opt-in
-  live Gemini smoke test). 17 test files: unit, real stdio MCP integration,
-  12 mocked Gemini contract tests, 11 citation-robustness scenarios, 7
-  public-demo security tests, session isolation, foreign-dataset
-  generalization, 19 AppTest UI tests across all 7 screens.
+- **Tests:** 136 collected → **135 passed, 1 skipped, 0 failed** (skip = opt-in
+  live Gemini smoke test needing `GOOGLE_API_KEY` + `MEETMIND_RUN_LIVE_TESTS=1`).
+  17 test files: unit, real stdio MCP integration, 12 mocked Gemini contract
+  tests (including the plain-text summary prompt assertion), 11
+  citation-robustness scenarios, 11 public-demo security/rate-limit tests
+  (7 lockdown/isolation + 4 rate-limit), session isolation, foreign-dataset
+  generalization, 21 AppTest UI tests across all 7 screens.
 - **Coverage:** **89%** statement coverage over the 8 core modules (`rag`,
   `database`, `mcp_client`, `insights`, `utils`, `llm`, `evaluate`, `config`;
-  2075 statements, 235 missed).
+  2111 statements, 235 missed; `utils` 92%).
 - **Offline evaluation (58-case v2 dataset, `provider="local-extractive"`):**
   **58/58** passed (dev 29/29, heldout 29/29); retrieval 49/49, strict citation
   validity 49/49, correctness 49/49, abstention 9/9, incorrect refusal 0/49,
   timestamp 2/2, speaker 8/8; Recall@K 0.990, MRR 0.687, citation precision
-  0.411, evidence support 0.907. **Original-24 subset: 24/24** (v1 13/24;
-  session-start v2 20/24). The 13 session-start v2 failing positions (11
-  failures + 2 false refusals) were fixed with generic mechanisms and **zero
-  rubric edits**; both rubric JSON files have zero diff vs `git HEAD`.
+  0.411, evidence support 0.907; 27.2 ms avg / 48.6 ms p95 (fresh repeat
+  20.9/35.4 ms, identical non-timing fields). **Original-24 subset: 24/24**
+  (v1 13/24; session-start v2 20/24). The 13 session-start v2 failing positions
+  (11 failures + 2 false refusals) were fixed with generic mechanisms and
+  **zero rubric edits**; both rubric JSON files have zero diff vs `git HEAD`.
 - **Citation robustness ledger:** **163/163** (`data/citation_test_results.json`).
-- **Live Gemini:** **not run** in the final cycle — no local `GOOGLE_API_KEY`
-  was available; Gemini paths are verified by 12 mocked contract tests only,
-  and no live numbers are claimed. The earlier cloud `Mode: gemini` check
-  belongs to the historical `43f6c75` v1 era, not this final code.
+- **Live-action rate limiting (new):** thread-safe in-process sliding window
+  in `utils.check_rate_limit`, active only when `is_live()`: chat 12/min per
+  session + 30/min app-wide; Insights summary 3/min per session + 12/min
+  app-wide; denied requests do not consume quota or persist. In-process only
+  (single Cloud process; not distributed); offline extractive mode unaffected.
+- **Live Gemini:** no full live 58-case run (no local `GOOGLE_API_KEY`; quota
+  not authorized), so no live evaluation numbers are claimed. 12 mocked
+  contract tests pass with `FakeGeminiClient` (not live Gemini). Official Google
+  docs confirm `gemini-3.5-flash-lite` (stable/GA, structured output/JSON) and
+  `gemini-embedding-001` (stable text embedding, 2048-token limit, dims
+  128–3072). **Deployed live smoke** (not a substitute for the 58-case run):
+  live Gemini embeddings (16 chunks, dim 3072) and live Insights `Generate
+  summary` observed; pre-fix summary appeared as a raw JSON envelope, fixed by
+  the dedicated plain-text `SUMMARY_PROMPT` (committed and pushed). Tested chat
+  questions returned labelled `Mode: extractive` / `Mode: abstain` — no
+  validated live `Mode: gemini` chat answer observed.
 - **MCP:** mock path verified over real stdio MCP (4 tools, 16 synthetic
-  meetings). Mock MCP integration verified through actual MCP communication.
-  Real Kept integration implemented but pending official access and
-  end-to-end verification.
+  meetings; 4 tools discovered on the deployed app too). Mock MCP integration
+  verified through actual MCP communication. Real Kept integration implemented
+  but pending official access and end-to-end verification.
 - **UI / public demo:** 7 screens verified via AppTest, real Chromium desktop,
-  headless Edge mobile viewport (390×844, DOM geometry), and a real-browser
-  `PUBLIC_DEMO=true` run showing disabled admin actions and the committed
-  snapshot.
-- **Git / deployment:** all changes are staged for a **local commit on `main`
-  only** — **not pushed, not deployed**, and production Secrets were **not
-  modified**. The public site still serves historical v1 code; target Secrets
-  (`MCP_MODE="mock"`, `PUBLIC_DEMO=true`, preserving the existing
-  `GOOGLE_API_KEY`) and Reboot require the maintainer's explicit approval.
+  headless Edge mobile viewport (390×844, DOM geometry), a real-browser
+  `PUBLIC_DEMO=true` run locally, and the deployed app after Secrets + Reboot
+  (16 synthetic meetings, 16 chunks, 17 decisions / 18 action items / 16 risks,
+  admin buttons disabled, committed 58/58 snapshot displayed).
+- **Git / CI / deployment:** with maintainer authorization pushed to
+  `origin/main` (`1228363` rate limiting, then the summary-prompt fix and docs).
+  GitHub Actions run `52762763908` for `1228363` completed **success**; the final
+  commit was verified via the GitHub API. The maintainer applied Streamlit
+  Secrets (`MCP_MODE="mock"`, `PUBLIC_DEMO=true`,
+  `GEMINI_MODEL="gemini-3.5-flash-lite"`,
+  `GEMINI_EMBEDDING_MODEL="gemini-embedding-001"`, existing `GOOGLE_API_KEY`
+  preserved) and rebooted the app.
 
 Full current evidence: `docs/FINAL_BUILD_REPORT.md`, `docs/TESTING_REPORT.md`,
 `docs/EVALUATION_REPORT.md`, `docs/CTO_AUDIT.md` (addendum),
+`docs/DEPLOYMENT_VERIFICATION_REPORT.md`, `docs/FINAL_SUBMISSION_CHECKLIST.md`,
 `docs/AI_USAGE_AND_MISTAKES.md`, `docs/COMPLETE_PROJECT_STUDY_GUIDE.md`.

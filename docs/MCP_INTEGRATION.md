@@ -104,7 +104,7 @@ A second identical sync therefore fetches 16 meetings, changes 0, writes 0 chunk
 - **Admin UI actions disabled:** Meetings `Synchronize meetings` and `Rebuild index`; Evaluation `Run evaluation`; Connection `Discover tools now`. The app still auto-syncs on boot (`ensure_synced`) from the configured mock source and auto-builds the index (`ensure_indexed`).
 - **No real secret is displayed:** Connection shows only booleans such as `Gemini API key configured: True/False (value never shown)` and `Kept MCP URL configured: True/False · Transport: ...`.
 
-All of this is covered by `tests/test_public_demo_security.py` (7 tests) and was observed in a real-browser `PUBLIC_DEMO=true` run with a deliberately bogus `KEPT_MCP_URL` (no real endpoint was contacted).
+All of this is covered by `tests/test_public_demo_security.py` — 7 public-demo/isolation tests plus 4 live-action rate-limit tests (chat 12/min per session + 30/min app-wide; summary 3/min per session + 12/min app-wide; only when `is_live()`; in-process single replica; denied requests do not consume quota or persist) — and was observed in a real-browser `PUBLIC_DEMO=true` run with a deliberately bogus `KEPT_MCP_URL` (no real endpoint was contacted). The deployed public demo (https://meetmind-ai-app.streamlit.app/, after the maintainer's Secrets update and Reboot) likewise showed `Public demo mode: True`, `Selected data source: MOCK_MCP`, 4 mock MCP tools discovered via stdio, 16 synthetic meetings indexed, and the admin buttons disabled (`Synchronize meetings`, `Rebuild index`, `Run evaluation`, `Discover tools now`).
 
 ---
 

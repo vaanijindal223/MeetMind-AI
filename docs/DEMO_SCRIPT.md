@@ -1,6 +1,6 @@
 # Five-Minute Demo Script — MeetMind AI (final verified build)
 
-**Setup:** local: `python -m streamlit run app.py` → `http://localhost:8501`. Public URL (`https://meetmind-ai-app.streamlit.app/`) only after the maintainer-approved push + Secrets + Reboot described in `docs/DEPLOYMENT.md`.
+**Setup:** local: `python -m streamlit run app.py` → `http://localhost:8501`. Public URL (`https://meetmind-ai-app.streamlit.app/`) is live with the final code in public demo mode (`PUBLIC_DEMO=true`, `MCP_MODE=mock`, existing `GOOGLE_API_KEY` preserved, rebooted with maintainer approval; see `docs/DEPLOYMENT.md` and `docs/DEPLOYMENT_VERIFICATION_REPORT.md`).
 
 **Works without any API key.** In offline mode the answer caption reads `Mode: extractive` (deterministic extractive answers built from real transcript moments and labelled linked records). Say **`Mode: gemini`** only if the caption under the answer actually shows `gemini` after you verified the deployed app — the caption is authoritative, not the sidebar.
 
@@ -70,7 +70,7 @@ Ask: **“How has the deployment deadline changed?”**
 
 ## 3:40–4:30 — Insights (all dynamic)
 
-Open **Insights**: metrics (`Decisions`, `Action items`, `Risks`, plus activity), `Decision tracker` with history expanders, `Action items` with `Download action items (CSV)` (works offline), `Risks`, `Conflict and decision history (auto-detected)`, `Meeting summaries` (select a meeting → `Generate summary`; offline it shows `Offline summary from stored records — no fabricated AI text.` and never invents text).
+Open **Insights**: metrics (`Decisions 17`, `Action items 18`, `Risks 16` on the synthetic corpus, plus activity), `Decision tracker` with history expanders, `Action items` with `Download action items (CSV)` (works offline), `Risks`, `Conflict and decision history (auto-detected)`, `Meeting summaries` (select a meeting → `Generate summary`; offline it shows `Offline summary from stored records — no fabricated AI text.` and never invents text; with a live Gemini key it calls Gemini using the dedicated plain-text `SUMMARY_PROMPT` and caches the result, capped at 3/min per session + 12/min app-wide). On the deployed app before the plain-text fix, live summaries were observed wrapped in a raw JSON envelope — on the final code the summary prompt explicitly forbids JSON; re-check the deployed output after redeploy.
 
 *Say:* “Every number, row and conflict is computed from the active SQLite dataset — there are no hardcoded examples, and a test with a foreign dataset proves zero Atlas residue.”
 
@@ -80,7 +80,7 @@ Open **Insights**: metrics (`Decisions`, `Action items`, `Risks`, plus activity)
 
 - **Evaluation:** the page shows the committed offline snapshot: **58/58 passed** (dev 29/29, heldout 29/29), **Original-24 baseline subset: 24/24**, `Effective provider: local-extractive`, `Verified Gemini answers: 0`, `Generation modes observed: extractive 49, abstain 5, guardrail 4`. In public demo the info note reads `Public demo mode: interactive evaluation runs are disabled (quota/cost protection). Showing the committed offline evaluation snapshot below.` and **Run evaluation** is disabled. (Locally, never click Run evaluation with `PUBLIC_DEMO=false` unless you mean to overwrite the snapshot.)
 - **Monitoring:** if you have just chatted, the cards show real counts from your questions (`Total questions`, `Answered`, `Abstentions`, `Guardrail events`, `Avg response`, `p95 response`, `Error rate`), the recent-queries table shows request IDs (not question text), and rule-based alerts render only from recorded rows. On a fresh database the page shows `No queries recorded yet. Ask a question in AI Chat and metrics will appear here.` and `No active alerts.`
-- *Close:* “Offline evaluation is 58/58 with zero rubric edits; the test suite is **131 passed, 1 skipped** (the skip is the opt-in live Gemini smoke test), **89%** statement coverage over the 8 core modules, and the citation robustness ledger is **163/163**. Limitations are documented: offline extractive answers quote evidence rather than writing prose, there was no local Gemini key for a live 58-case run, the final code is in a local commit not yet pushed, and Real Kept is pending external access. Mock MCP integration verified through actual MCP communication. Real Kept integration implemented but pending official access and end-to-end verification.”
+- *Close:* “Offline evaluation is 58/58 with zero rubric edits; the test suite is **135 passed, 1 skipped** (the skip is the opt-in live Gemini smoke test), **89%** statement coverage over the 8 core modules, and the citation robustness ledger is **163/163**. The code is pushed to `origin/main`, GitHub Actions passes, and the deployed public demo was verified after a Secrets update and reboot. Limitations are documented: offline extractive answers quote evidence rather than writing prose; no full live 58-case Gemini evaluation was run (no local key); live cloud smoke showed Gemini embeddings and live summary generation, but tested chat questions fell back to labelled `extractive`; and Real Kept is pending external access. Mock MCP integration verified through actual MCP communication. Real Kept integration implemented but pending official access and end-to-end verification.”
 
 ---
 
@@ -89,7 +89,7 @@ Open **Insights**: metrics (`Decisions`, `Action items`, `Risks`, plus activity)
 | Question | Honest answer |
 |---|---|
 | Is `Mode: extractive` real AI? | It is a deterministic, evidence-grounded fallback: it selects real transcript sentences and labelled linked records and validates every citation. No LLM text is invented. Gemini is used when configured and validated. |
-| Did you run the live Gemini 58-case evaluation? | No — no local `GOOGLE_API_KEY` was available in the final cycle. 12 mocked contract tests verify the Gemini code paths; the opt-in live smoke test is skipped. |
-| Is the public site running this code? | Not yet. The final build is a local commit awaiting approval to push and set `MCP_MODE="mock"`, `PUBLIC_DEMO=true`. |
+| Did you run the live Gemini 58-case evaluation? | No — no local `GOOGLE_API_KEY` was available. 12 mocked contract tests verify the Gemini code paths; the opt-in live smoke test is skipped. On the deployed app, live Gemini embeddings and live `Generate summary` were observed, but tested chat questions fell back to labelled `extractive`/`abstain`; live chat quality is therefore not claimed. |
+| Is the public site running this code? | Yes. The final code is on `origin/main`, GitHub Actions passes, and the deployed app was verified in `PUBLIC_DEMO=true` mode (16 synthetic meetings, 16 Gemini-embedded chunks, 17/18/16 structured counts, admin buttons disabled, committed 58/58 snapshot). |
 | Did you edit the questions to get 58/58? | No. Both rubric JSON files have zero diff against `git HEAD`; the 13 baseline failing positions were fixed by generic retrieval/extractive mechanisms. |
 | Where are the timestamps/speakers from? | From the exact transcript segment in the cited chunk (`segment_id`); missing timestamps show `Timestamp unavailable`, never a guess. |

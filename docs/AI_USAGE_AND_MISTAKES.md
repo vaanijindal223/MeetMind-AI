@@ -123,7 +123,7 @@ point of this document for the capstone's "explain AI-generated mistakes" requir
 ### 15. `PUBLIC_DEMO` had three real escape hatches
 - **Mistake:** (a) full-snapshot reconciliation deleted any DB meeting missing from the fetched list, so a demo instance pointed at the mock source could delete real-imported rows; (b) the structured backfill ran per meeting, so it could fabricate decisions/action items for a meeting that intentionally had none; (c) `Database.add_message` wrote to any conversation id without checking the caller's `session_id`, so a crafted session could append to another session's conversation.
 - **Detected:** security-focused audit of every write path that touches user-visible state.
-- **Fix:** (a) reconciliation deletes only rows whose `source_mode` is `mock`/`mock_mcp`/`local_json` and never runs for `REAL_KEPT`; (b) `backfill_structured_from_segments` runs only when **both** the global `decisions` and `action_items` tables are empty (pre-v2 upgrade case), never per meeting; (c) `add_message(..., session_id=...)` raises `PermissionError("Conversation does not belong to this session")` before writing, `get_messages` joins on `session_id`, and `app.py` resets a foreign/missing conversation id on rerun. `tests/test_public_demo_security.py` (7 tests) and the session-isolation tests lock all of this.
+- **Fix:** (a) reconciliation deletes only rows whose `source_mode` is `mock`/`mock_mcp`/`local_json` and never runs for `REAL_KEPT`; (b) `backfill_structured_from_segments` runs only when **both** the global `decisions` and `action_items` tables are empty (pre-v2 upgrade case), never per meeting; (c) `add_message(..., session_id=...)` raises `PermissionError("Conversation does not belong to this session")` before writing, `get_messages` joins on `session_id`, and `app.py` resets a foreign/missing conversation id on rerun. `tests/test_public_demo_security.py` (7 tests at the time; now 11 including 4 live-action rate-limit tests) and the session-isolation tests lock all of this.
 - **Lesson:** "the button is disabled" is not a security boundary. Enforce the rule at the data layer too.
 
 ### 16. Insights selectbox collision and a p95 off-by-one check
@@ -143,6 +143,13 @@ point of this document for the capstone's "explain AI-generated mistakes" requir
 - **Deferred minor UX items (documented, not hidden):** browser tab titles for sub-pages are not renamed, conflict-pair detection uses simple shared-topic words (some weak pairs possible), and Streamlit emits `use_container_width` deprecation warnings.
 - **Lesson:** when a "hang" or crash reproduces only through your harness, suspect the harness first and isolate variables before changing product code.
 
+### 19. Deployed live smoke exposed a raw JSON summary envelope and an unprotected quota path (found after push)
+- **Mistake / gap:** (a) `llm.summarize_meeting` reused the chat `SYSTEM_PROMPT` (which demands a JSON reply: `Return JSON: {"answer": ...}`) and the deployed Insights **Generate summary** therefore rendered Gemini's raw JSON envelope as the summary text; (b) the public demo's `Generate summary` button and chat input could each call live Gemini without any per-session or app-wide rate limit, so a visitor could spend the shared API quota in a tight loop; (c) on the deployed app the suggested chat questions returned labelled `Mode: extractive` after strict citation validation, which is honest but had not been demonstrated live before deployment.
+- **Detected:** real-browser smoke on https://meetmind-ai-app.streamlit.app/ after the maintainer applied Secrets and rebooted; the summary visibly began with `{"answer": ...}`, and the absence of any limiter was confirmed by reading `app.py` / `pages/2_Insights.py` before adding one.
+- **Fix:** (a) a dedicated plain-text `SUMMARY_PROMPT` (`llm.py`) that explicitly says "NOT JSON" and requests the five sections, sent with `json_mode=False`; `tests/test_gemini_contract.py::test_03_generation_json_mode_and_model_config` asserts `"NOT JSON"` is present and `"Return JSON"` is absent; (b) `utils.check_rate_limit` — a thread-safe in-process sliding-window limiter applied only when `is_live()`: chat 12/min per session + 30/min app-wide, summary 3/min per session + 12/min app-wide, denied requests consume no quota and do not persist or log; 4 regression tests (2 unit, 2 AppTest) in `tests/test_public_demo_security.py`; (c) reports state exactly what the smoke observed: live embeddings and live summary worked, tested chat prompts fell back to labelled `extractive`/`abstain`, no validated live `Mode: gemini` chat answer was observed, and the full live 58-case evaluation was not run.
+- **Lesson:** green mocked contract tests prove the code path is wired, not that a live third-party response will render well — a model asked for JSON when the UI wants prose will return JSON. Also, once a public demo has a real API key, quota protection is a product requirement, not an optional hardening; state scope limits (single process, not distributed) rather than overclaiming.
+- **Caveats kept in the docs:** the limiter is per Streamlit process only (resets on reboot; not shared across replicas); offline extractive mode is unaffected; the post-redeploy browser re-check of the plain-text summary was not performed before this report.
+
 ## What AI assistance did well / where humans must stay in charge
 
 AI assistance was effective at boilerplate, test scaffolding, and systematic
@@ -155,6 +162,10 @@ result **58/58 (original-24 24/24)** with zero rubric edits. The most serious
 bugs (vector space, evaluator leniency and provider mislabelling, PUBLIC_DEMO
 escape hatches, mixed-dimension embeddings) all either *passed the existing
 unit tests* or looked green in summary numbers — human-style skepticism and
-concrete inspection, not test-green-ness, found them. The full current
-evidence and the honest score (8.5/10) are in `docs/CTO_AUDIT.md` (addendum)
+concrete inspection, not test-green-ness, found them. The final live smoke
+likewise showed that a deployed summary can leak a raw JSON envelope even when
+mocked contract tests pass, and that a live key needs quota protection. The
+full current evidence, deployment verification, and the honest score (8.5/10)
+are in `docs/CTO_AUDIT.md` (addenda),
+`docs/DEPLOYMENT_VERIFICATION_REPORT.md`, `docs/FINAL_SUBMISSION_CHECKLIST.md`,
 and `docs/FINAL_BUILD_REPORT.md`.

@@ -238,6 +238,10 @@ def test_03_generation_json_mode_and_model_config(contract_env):
     summary = llm.summarize_meeting("[09:00] Maya Chen: Launch confirmed for May 19.")
     assert summary == "Plain summary text."
     assert fake.gen_calls[1]["config"] is None
+    # Summary prompt must not request JSON (SYSTEM_PROMPT's "Return JSON" line
+    # caused live summaries to show a raw JSON envelope).
+    assert "Return JSON" not in fake.gen_calls[1]["contents"]
+    assert "NOT JSON" in fake.gen_calls[1]["contents"]
 
 
 def test_04_invalid_blocked_empty_and_server_error_responses(contract_env, caplog):
