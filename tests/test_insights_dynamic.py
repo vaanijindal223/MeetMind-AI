@@ -2,8 +2,8 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from database import Database
-from insights import build_decision_tracker, build_action_items, build_risks, detect_conflicts, heuristic_insights, enrich_meeting
-from utils import normalize_meeting
+from insights import build_decision_tracker, build_action_items, build_risks, detect_conflicts, heuristic_insights, enrich_meeting, summary_cache_key
+from utils import normalize_meeting, content_hash
 
 # A COMPLETELY different dataset (no Atlas names/dates) proves nothing is hardcoded.
 FOREIGN = [
@@ -56,3 +56,13 @@ def test_heuristic_extraction_offline():
     assert h["decisions"] and h["decisions"][0]["status"] == "Confirmed"
     assert h["decisions"][0]["speaker"] == "Maya Rao" and h["decisions"][0]["timestamp"] == "10:00"
     assert h["action_items"], "expected a heuristic action row"
+
+def test_summary_cache_key_is_prompt_versioned(monkeypatch):
+    import insights
+    m = {"transcript": "t", "content_hash": "h", "decisions": [], "action_items": [], "risks": []}
+    k1 = summary_cache_key(m)
+    old_unversioned = content_hash("t" + "h" + "[[], [], []]")
+    assert k1 != old_unversioned, "old unversioned cached summaries must not be reused"
+    assert k1 == summary_cache_key(dict(m))
+    monkeypatch.setattr(insights, "SUMMARY_CACHE_VERSION", "summary-prompt-v3")
+    assert summary_cache_key(m) != k1

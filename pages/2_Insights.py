@@ -1,14 +1,14 @@
 """Insights page — 100% dynamic from SQLite records of the ACTIVE dataset.
 No sample JSON reads, no hardcoded meetings/people/dates/conflicts."""
-import csv, io, json, uuid
+import csv, io, uuid
 import streamlit as st
 st.set_page_config(page_title="MeetMind AI — Insights", layout="wide")
 
 from config import CONFIG, get_config
 from database import Database
-from insights import build_decision_tracker, build_action_items, build_risks, detect_conflicts, meeting_metrics, summarize_meeting
+from insights import build_decision_tracker, build_action_items, build_risks, detect_conflicts, meeting_metrics, summarize_meeting, summary_cache_key
 from llm import summarize_meeting as llm_summarize, is_live
-from utils import content_hash, check_rate_limit
+from utils import check_rate_limit
 
 CONFIG.update(get_config())
 if "session_id" not in st.session_state:
@@ -97,8 +97,7 @@ meeting_opts = {f"{m.get('date', '')} · {m['title']} ({m['meeting_id']})": m fo
 sel = st.selectbox("Select meeting", list(meeting_opts.keys()))
 m = meeting_opts[sel]
 if st.button("Generate summary"):
-    chash = content_hash(m.get("transcript", "") + m.get("content_hash", "")
-                         + json.dumps([m.get("decisions"), m.get("action_items"), m.get("risks")], sort_keys=True))
+    chash = summary_cache_key(m)
     cached = db.get_insight(chash, "summary")
     if cached:
         st.caption("Cached summary (content-hash match).")

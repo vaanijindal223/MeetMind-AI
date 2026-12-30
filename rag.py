@@ -19,7 +19,7 @@ from __future__ import annotations
 import json, logging, math, re, time, uuid
 from collections import Counter
 from config import CONFIG
-from llm import embed_texts, embed_question, generate_text, SYSTEM_PROMPT, is_live, embedding_signature
+from llm import embed_texts, embed_question, generate_text, SYSTEM_PROMPT, is_live, embedding_signature, LLM_STATS
 from utils import stable_chunk_id, content_hash, date_in_range, parse_transcript
 
 log = logging.getLogger("meetmind.rag")
@@ -1502,9 +1502,48 @@ _GUARDRAIL_RE = re.compile(
 def is_guardrail_request(question: str) -> bool:
     return bool(_GUARDRAIL_RE.search(question or ""))
 
+def _json_shaped(raw: str) -> bool:
+    txt = (raw or "").strip()
+    return txt.startswith("{") or bool(re.search(r"```(?:json)?\s*\{", txt, re.I))
+
+def _normalize_citation_markers(text: str) -> str:
+    """Rewrite grouped inline markers like '[1, 2]' as '[1][2]' so the strict
+    claim-level citation validator can bind each claim to its evidence IDs."""
+    return re.sub(
+        r"\[\s*(\d+(?:\s*,\s*\d+)+)\s*\]",
+        lambda m: "".join(f"[{x.strip()}]" for x in m.group(1).split(",")),
+        text or "",
+    )
+
+def _attach_citation_markers(answer: str, ids: list[int]) -> str:
+    """Make structured JSON citation IDs explicit inline markers on any sentence
+    that lacks one. The JSON `citations` list only selects which evidence IDs the
+    model cited; validate_citations still checks every bound claim strictly."""
+    if not answer or not ids:
+        return answer
+    marker = "".join(f"[{n}]" for n in ids)
+    out, pos = [], 0
+    for m in re.finditer(r"(?<=[.!?])(?=\s|$)|(?<=\n)", answer):
+        end = m.start()
+        chunk = answer[pos:end]
+        has_following_marker = bool(re.match(r"^\s*(?:\[\d+\]\s*)+", answer[end:]))
+        if chunk.strip() and not re.search(r"\[\d+\]", chunk) and not has_following_marker:
+            stripped = chunk.rstrip()
+            out.append(stripped + " " + marker + chunk[len(stripped):])
+        else:
+            out.append(chunk)
+        pos = end
+    tail = answer[pos:]
+    if tail.strip() and not re.search(r"\[\d+\]", tail):
+        stripped = tail.rstrip()
+        out.append(stripped + " " + marker + tail[len(stripped):])
+    else:
+        out.append(tail)
+    return "".join(out)
+
 def _parse_gemini_json(raw: str):
     txt = (raw or "").strip()
-    looks_json = txt.startswith("{") or bool(re.search(r"```(?:json)?\s*\{", txt, re.I))
+    looks_json = _json_shaped(txt)
     m = re.search(r"\{.*\}", txt, re.S)
     if m:
         try:
@@ -1536,18 +1575,27 @@ def generate_answer(question, context, history=None) -> tuple[str, list[dict], s
     which is always labelled 'extractive' (never 'gemini')."""
     if not context:
         return NO_ANSWER, [], "abstain"
+    reason = "provider_unavailable"
     if is_live():
         prompt = build_prompt(question, context, history)
         for attempt in range(2):  # initial + ONE constrained retry on invalid citations
             raw = generate_text(prompt)
             if not raw:
+                reason = f"generation_failed:{LLM_STATS.get('last_error') or 'empty_response'}"
                 break
-            ans, _cited = _parse_gemini_json(raw)
-            ans = (ans or "").strip()
+            ans, json_cited = _parse_gemini_json(raw)
+            ans = _normalize_citation_markers((ans or "").strip())
             if not ans:
+                reason = "invalid_json_shape" if _json_shaped(raw) else "empty_answer"
                 break
             if NO_ANSWER[:20] in ans or SAFE_REFUSAL[:20] in ans:
-                return (NO_ANSWER if NO_ANSWER[:20] in ans else SAFE_REFUSAL), [], "abstain"
+                is_no_answer = NO_ANSWER[:20] in ans
+                log.info("Gemini abstained (reason=%s)", "model_no_answer" if is_no_answer else "model_safe_refusal")
+                return (NO_ANSWER if is_no_answer else SAFE_REFUSAL), [], "abstain"
+            json_valid = sorted({i for i in json_cited if 1 <= i <= len(context)})
+            json_invalid = [i for i in json_cited if not (1 <= i <= len(context))]
+            if json_valid:
+                ans = _attach_citation_markers(ans, json_valid)
             ans_ids = {int(x) for x in re.findall(r"\[(\d+)\]", ans)}
             ids_to_use = sorted(i for i in ans_ids if 1 <= i <= len(context))
             mm = {n: _chunk_moments(context[n - 1], question, limit=50) for n in ids_to_use}
@@ -1556,14 +1604,25 @@ def generate_answer(question, context, history=None) -> tuple[str, list[dict], s
             cites = make_citations(context, ids_to_use, question, moment_map=mm, extra_support=es)
             ans_clean = strip_invalid_citations(ans, cites)
             if ids_to_use and validate_citations(ans_clean, cites, context=context):
+                log.info("Gemini answer accepted (attempt=%s citations=%s structured_ids=%s)",
+                         attempt + 1, len(cites), len(json_valid))
                 return ans_clean, cites, "gemini"
+            if not ids_to_use:
+                reason = "citations_out_of_range" if (ans_ids or json_cited) else "missing_citations"
+            else:
+                reason = "citation_validation_failed"
+            log.warning("Gemini answer rejected (attempt=%s reason=%s valid_ids=%s "
+                        "structured_ids=%s out_of_range_ids=%s)",
+                        attempt + 1, reason, len(ids_to_use), len(json_cited), len(json_invalid))
             prompt = prompt + ("\n\nYour previous answer failed citation validation. "
                                "Reply ONLY with JSON {\"answer\": \"...\", \"citations\": [..]} "
-                               "and cite the evidence IDs for every factual statement.\n")
-            log.warning("Gemini citation validation failed (attempt %s); retrying constrained", attempt + 1)
+                               "and put inline [n] markers from the evidence IDs after every "
+                               "factual statement.\n")
     ans, cites = extractive_answer(question, context)
     if ans == NO_ANSWER:
+        log.warning("Extractive fallback produced no answer (reason=%s)", reason)
         return ans, [], "abstain"
+    log.warning("Gemini fallback to extractive (reason=%s)", reason)
     return ans, cites, "extractive"
 
 # ================= follow-ups =================
@@ -1588,6 +1647,7 @@ def answer_question(question: str, history=None, filters=None, store=None) -> di
     t0 = time.time()
     request_id = uuid.uuid4().hex[:12]
     if is_guardrail_request(question):
+        log.info("Answer mode=guardrail (reason=guardrail_request)")
         return {"answer": SAFE_REFUSAL, "citations": [], "context": [], "mode": "guardrail",
                 "status": "guardrail", "request_id": request_id, "retried": False,
                 "retrieval_ms": 0.0, "generation_ms": 0.0, "response_ms": (time.time() - t0) * 1000,
@@ -1613,6 +1673,7 @@ def answer_question(question: str, history=None, filters=None, store=None) -> di
         # offline + essentially zero lexical/semantic evidence: abstain before generation.
         # (Otherwise the extractive sentence-overlap gate decides — it abstains itself
         # when no sentence shares >=2 content words with the question.)
+        log.info("Answer mode=abstain (reason=insufficient_evidence)")
         return {"answer": NO_ANSWER, "citations": [], "context": context, "mode": "abstain",
                 "status": "abstain", "request_id": request_id, "retried": retried,
                 "retrieval_ms": retrieval_ms, "generation_ms": 0.0,
@@ -1627,6 +1688,7 @@ def answer_question(question: str, history=None, filters=None, store=None) -> di
     if mode == "abstain":
         cites = []
     status = "answered" if mode in ("gemini", "extractive") else "abstain"
+    log.info("Answer mode=%s citations=%s status=%s", mode, len(cites), status)
     return {"answer": ans, "citations": cites, "context": context, "mode": mode,
             "status": status, "request_id": request_id, "retried": retried,
             "retrieval_ms": retrieval_ms, "generation_ms": generation_ms,

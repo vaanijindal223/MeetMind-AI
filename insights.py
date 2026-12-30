@@ -130,3 +130,17 @@ def summarize_meeting(meeting: dict, db=None) -> dict:
                            if str(d.get("status", "")).lower() in ("unresolved", "proposed")],
         "provider": "stored-records (offline)",
     }
+
+SUMMARY_CACHE_VERSION = "summary-prompt-v2"
+
+def summary_cache_key(meeting: dict) -> str:
+    """Content-addressed cache key for generated meeting summaries. Includes the
+    prompt version so a prompt fix invalidates stale cached output (e.g. an old
+    raw JSON envelope)."""
+    import json
+    from utils import content_hash
+    payload = (SUMMARY_CACHE_VERSION + "|" + str(meeting.get("transcript", ""))
+               + str(meeting.get("content_hash", ""))
+               + json.dumps([meeting.get("decisions"), meeting.get("action_items"),
+                             meeting.get("risks")], sort_keys=True))
+    return content_hash(payload)

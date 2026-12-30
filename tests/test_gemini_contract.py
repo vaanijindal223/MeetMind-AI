@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import sys
@@ -542,6 +543,71 @@ def test_12_embedding_index_signature_compatibility_and_rebuild(contract_env):
     fake.embed_fail = None
     rag._probe_sig = None
     assert rag.index_compatible(contract_env.store) is False
+
+
+def test_13_structured_json_citations_grouped_markers_and_safe_diagnostics(contract_env, caplog):
+    fake = contract_env.fake
+    _index_corpus(contract_env)
+    q = "When is the Orion launch date?"
+    context = rag.retrieve_context(q, store=contract_env.store)
+    assert len(context) >= 2, "regression test needs at least two retrieved chunks"
+    prompt_blocks = _prompt_blocks(rag.build_prompt(q, context))
+    target_idx = next(i for i, mid, _ in prompt_blocks if mid == "CT1")
+    block_body = dict((i, b) for i, _, b in prompt_blocks)[target_idx]
+    grounded = _moment_claims_for_block(target_idx, block_body, limit=1)[0]
+    plain = re.sub(r"\s*\[\d+\]\s*$", "", grounded).strip()
+    assert not re.search(r"\[\d+\]", plain)
+    other_idx = next(i for i in range(1, len(context) + 1) if i != target_idx)
+
+    # (a) Valid JSON `citations` list with NO inline markers: bind the structured
+    # IDs as inline markers, then strict validation must still pass.
+    caplog.set_level(logging.INFO)
+    caplog.clear()
+    fake.gen_queue.append(json.dumps({"answer": plain, "citations": [target_idx]}))
+    ans, cites, mode = rag.generate_answer(q, context)
+    assert mode == "gemini", f"structured-only citations should validate: {ans}"
+    assert f"[{target_idx}]" in ans
+    assert rag.validate_citations(ans, cites, context=context)
+    assert "reason=validated" not in caplog.text  # success log is a mode, not a fallback
+    assert "Gemini answer accepted" in caplog.text
+
+    # (b) Grouped inline markers like '[1, 2]' are normalized to '[1][2]'.
+    fake.gen_queue.append(json.dumps({
+        "answer": f"{plain} [{target_idx}, {other_idx}]",
+        "citations": [target_idx, other_idx],
+    }))
+    ans2, cites2, mode2 = rag.generate_answer(q, context)
+    assert mode2 == "gemini", f"grouped inline markers should validate: {ans2}"
+    assert f"[{target_idx}][{other_idx}]" in ans2
+    assert rag.validate_citations(ans2, cites2, context=context)
+
+    # (c) A fabricated sentence after a valid claim is still rejected even when
+    # the JSON citations list supplies IDs for every sentence.
+    fabricated = plain + " The budget increased by 900000 dollars."
+    fake.gen_queue.extend([
+        json.dumps({"answer": fabricated, "citations": [target_idx]}),
+        json.dumps({"answer": fabricated, "citations": [target_idx]}),
+    ])
+    caplog.clear()
+    ans3, cites3, mode3 = rag.generate_answer(q, context)
+    assert mode3 == "extractive" and "900000" not in ans3
+    assert rag.validate_citations(ans3, cites3, context=context)
+    assert "reason=citation_validation_failed" in caplog.text
+    assert "fallback to extractive (reason=citation_validation_failed)" in caplog.text
+
+    # (d) Out-of-range structured IDs alone must fail and fall back.
+    fake.gen_queue.extend([
+        json.dumps({"answer": plain, "citations": [99]}),
+        json.dumps({"answer": plain, "citations": [99]}),
+    ])
+    _, _, mode4 = rag.generate_answer(q, context)
+    assert mode4 == "extractive"
+
+    # (e) Diagnostic logs never contain the key, question, or answer text.
+    assert FAKE_KEY not in caplog.text
+    assert q not in caplog.text
+    assert "900000" not in caplog.text
+    assert plain not in caplog.text
 
 
 # ---------------- Optional REAL live Gemini smoke test (opt-in only) ----------------
