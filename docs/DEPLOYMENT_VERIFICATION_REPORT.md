@@ -178,10 +178,10 @@ This page proves the deployed app serves the committed offline snapshot; it is
 | Item | Value |
 |---|---|
 | Repo / branch | `https://github.com/vaanijindal223/MeetMind-AI.git`, `main` |
-| Commits pushed (maintainer-approved) | `c2c14cf` → `a1b71ca` → `961c9fe` → `bf628bd` → `1228363` (security: rate limit live Gemini chat and summary actions) → final summary-prompt fix + refreshed documentation commit |
+| Commits pushed (maintainer-approved) | `c2c14cf` → `a1b71ca` → `961c9fe` → `bf628bd` → `1228363` (security: rate limit live Gemini chat and summary actions) → `0b2f1e4` (plain-text `SUMMARY_PROMPT` fix + refreshed documentation) |
 | CI workflow | `.github/workflows/tests.yml` — `ubuntu-latest`, Python 3.11, `MCP_MODE: mock`, `python -m pytest tests -v`, `python evaluate.py` (no API key, no paid calls) |
 | Verified CI run | GitHub Actions run **`52762763908`** for commit `1228363`: **completed / success** |
-| Final commit CI | Verified against the GitHub Actions API after the final push; see `docs/FINAL_SUBMISSION_CHECKLIST.md` for the run ID/status |
+| Final commit CI | GitHub Actions run **`52769049094`** for commit `0b2f1e4` (final code + refreshed docs): **completed / success** (pytest + offline `evaluate.py`, created `2026-12-30T14:22:21Z`, completed `2026-12-30T14:23:43Z`). A docs-only follow-up commit records this result; its own run is verified post-push |
 
 ---
 

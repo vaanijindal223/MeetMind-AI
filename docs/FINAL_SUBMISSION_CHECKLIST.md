@@ -16,7 +16,7 @@ Mock MCP integration verified through actual MCP communication. Real Kept integr
 |---|---|---|---|
 | 1 | Public GitHub repository | ✅ Pushed and synced | `https://github.com/vaanijindal223/MeetMind-AI` `main` (see §5 for final commit/CI) |
 | 2 | Deployed app (public demo mode) | ✅ Live and verified | https://meetmind-ai-app.streamlit.app/ — `docs/DEPLOYMENT_VERIFICATION_REPORT.md` |
-| 3 | CI workflow | ✅ Passing | `.github/workflows/tests.yml`; run `52762763908` passed for `1228363`; final commit run verified (§5) |
+| 3 | CI workflow | ✅ Passing | `.github/workflows/tests.yml`; run `52762763908` passed for `1228363` and run `52769049094` passed for the final code + docs commit `0b2f1e4` (§5) |
 | 4 | Source code (7 screens + core modules) | ✅ Final | `app.py`, `pages/0_Overview.py` … `pages/5_Connection.py`, `config.py`, `utils.py`, `database.py`, `llm.py`, `insights.py`, `mcp_client.py`, `mock_mcp_server.py`, `rag.py`, `evaluate.py` |
 | 5 | Tests | ✅ 136 collected → 135 passed, 1 skipped | `tests/` (17 files), `docs/TESTING_REPORT.md` |
 | 6 | Offline evaluation snapshot | ✅ Unchanged, reproducible | `data/evaluation_results.json` (58/58, `local-extractive`), `docs/EVALUATION_REPORT.md` |
@@ -41,7 +41,7 @@ Mock MCP integration verified through actual MCP communication. Real Kept integr
 | Offline evaluation (58 cases, `local-extractive`) | **58/58**; dev 29/29, heldout 29/29, original-24 24/24; retrieval 49/49, citation validity 49/49, correctness 49/49, abstention 9/9, incorrect refusal 0/49, timestamp 2/2, speaker 8/8; Recall@K 0.990, MRR 0.687, citation precision 0.411, evidence support 0.907; avg 27.2 ms / p95 48.6 ms (fresh repeat 20.9/35.4 ms, identical non-timing fields) | `docs/EVALUATION_REPORT.md`, `data/evaluation_results.json` |
 | Citation robustness | **163/163** checks over 11 adversarial scenarios | `data/citation_test_results.json` |
 | Live-action rate limiting | Only when `is_live()`: chat 12/min per session + 30/min app-wide; summary 3/min per session + 12/min app-wide; denied requests do not consume quota, persist, or log; **in-process single replica only** (not distributed; resets on reboot); offline extractive mode unaffected | `docs/FINAL_BUILD_REPORT.md`, `docs/LLD.md`, `utils.py` |
-| CI (GitHub Actions) | Run `52762763908` for `1228363` — completed **success** (pytest + offline `evaluate.py`); final commit run verified via API (§5) | GitHub Actions; §5 below |
+| CI (GitHub Actions) | Run `52762763908` for `1228363` and run `52769049094` for final code + docs commit `0b2f1e4` — both completed **success** (pytest + offline `evaluate.py`); verified via the GitHub API (§5) | GitHub Actions; §5 below |
 | Deployed public demo | 16 synthetic meetings indexed, 16 chunks, 4 mock MCP tools, `Public demo mode: True`, `Data source: MOCK_MCP`, `Index embeddings: gemini/gemini-embedding-001` (dim 3072), **17 decisions / 18 action items / 16 risks**, admin buttons disabled (`Synchronize meetings`, `Rebuild index`, `Run evaluation`, `Discover tools now`), committed 58/58 snapshot displayed with `Effective provider: local-extractive`, last sync `2026-12-30T14:01:07.470912+00:00 · fetched 16 · indexed 9 · failed 0` | `docs/DEPLOYMENT_VERIFICATION_REPORT.md` |
 | Deployed live smoke | Gemini embeddings live; Insights `Generate summary` called live Gemini (pre-fix output appeared as a raw JSON envelope; plain-text `SUMMARY_PROMPT` fix is pushed); suggested chat / timeline / follow-up returned `Mode: extractive` with citations; unsupported question returned `Mode: abstain`; cross-tab session isolation observed (4 messages per tab, no leaks) | `docs/DEPLOYMENT_VERIFICATION_REPORT.md` |
 | Official model support | `gemini-3.5-flash-lite`: stable/GA, structured output/JSON; `gemini-embedding-001`: stable text embedding, 2048-token input limit, flexible dims 128–3072 (app requests 3072) | `docs/EVALUATION_REPORT.md`, `docs/DEPLOYMENT_VERIFICATION_REPORT.md` |
@@ -78,9 +78,10 @@ Mock MCP integration verified through actual MCP communication. Real Kept integr
 ## 5. Git and CI state
 
 - Branch `main` pushed to `origin/main` (`https://github.com/vaanijindal223/MeetMind-AI.git`) with explicit maintainer authorization.
-- Commits: `c2c14cf` → `a1b71ca` → `961c9fe` → `bf628bd` → `1228363` (rate limiting) → final summary-prompt fix + refreshed docs + this checklist.
+- Commits: `c2c14cf` → `a1b71ca` → `961c9fe` → `bf628bd` → `1228363` (rate limiting) → **`0b2f1e4`** (plain-text `SUMMARY_PROMPT` fix, refreshed docs, deployment verification report and this checklist).
+- GitHub Actions run **`52769049094`** for **`0b2f1e4`**: **completed / success** (pytest + offline `evaluate.py`; run created `2026-12-30T14:22:21Z`, completed `2026-12-30T14:23:43Z`).
 - GitHub Actions run **`52762763908`** for `1228363`: **completed / success**.
-- Final code + docs commit: **pending push verification** (updated in §5 after the push and API check; the docs-only follow-up that records it is CI-verified on the same workflow).
+- A docs-only follow-up commit recording this CI result is pushed after `0b2f1e4`; its own workflow run is verified post-push via the API (not cited in this file).
 
 ---
 
@@ -115,7 +116,7 @@ Strengths supporting the score: strict context-cross-checked citations with 163/
 - Live app: https://meetmind-ai-app.streamlit.app/ (public demo, synthetic data only, admin actions disabled).
 - Tests: **136 collected → 135 passed, 1 skipped, 0 failed**; coverage **89%** (2111 statements, 235 missed across 8 core modules); 163/163 citation checks.
 - Offline evaluation: **58/58** (dev 29/29, heldout 29/29, original-24 24/24), `local-extractive`; citations strict.
-- CI: GitHub Actions run `52762763908` passed for `1228363`; final commit run verified (§5).
+- CI: GitHub Actions run `52762763908` passed for `1228363`; run `52769049094` passed for final code + docs commit `0b2f1e4` (docs-only follow-up CI checked post-push).
 - Live smoke: Gemini embeddings live (`gemini/gemini-embedding-001`, dim 3072), live `Generate summary` observed (pre-fix raw JSON envelope → plain-text `SUMMARY_PROMPT` pushed); tested chat prompts returned labelled `extractive`/`abstain` — no validated live `Mode: gemini` chat answer observed; full live 58-case evaluation not run.
 - Blockers: live 58-case Gemini evaluation (needs local key + quota authorization); validated live Gemini chat answer; Real Kept official access/end-to-end verification.
 - Mock MCP integration verified through actual MCP communication. Real Kept integration implemented but pending official access and end-to-end verification.
