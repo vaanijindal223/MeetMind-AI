@@ -37,7 +37,9 @@ def get_config() -> dict:
         "google_api_key": _get("GOOGLE_API_KEY", ""),
         "gemini_model": _get("GEMINI_MODEL", "gemini-3.5-flash-lite"),  # 2.5-flash retired (404) per Google error 2026-12-30
         "embedding_model": _get("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
-        "mcp_mode": _get("MCP_MODE", "mock").lower(),
+        "mcp_mode": _get("MCP_MODE", "mock").lower(),  # mock|real|local_json (legacy) — canonicalised in mcp_client
+        "mcp_timeout": float(_get("MCP_TIMEOUT_SEC", "30") or 30),
+        "public_demo": _get("PUBLIC_DEMO", "false").lower() in ("1", "true", "yes"),
         "kept_mcp_url": _get("KEPT_MCP_URL", ""),
         "kept_mcp_transport": _get("KEPT_MCP_TRANSPORT", ""),
         "kept_mcp_token": _get("KEPT_MCP_TOKEN", ""),
@@ -60,6 +62,6 @@ def validate_config() -> list[str]:
     warnings = []
     if not CONFIG["google_api_key"]:
         warnings.append("GOOGLE_API_KEY not set — app runs in extractive/local-embedding mode (no Gemini calls).")
-    if CONFIG["mcp_mode"] == "real" and not CONFIG["kept_mcp_url"]:
+    if CONFIG["mcp_mode"] in ("real", "real_kept") and not CONFIG["kept_mcp_url"]:
         warnings.append("MCP_MODE=real but KEPT_MCP_URL is empty — configure real Kept MCP endpoint.")
     return warnings

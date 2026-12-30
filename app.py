@@ -1,6 +1,6 @@
 """MeetMind AI — AI Chat page (Streamlit entry point). Run: streamlit run app.py"""
 from __future__ import annotations
-import logging
+import logging, uuid
 import streamlit as st
 
 st.set_page_config(page_title="MeetMind AI — Ask My Meetings", page_icon="🧠", layout="wide")
@@ -38,30 +38,41 @@ def ensure_synced(db, store):
 db = init_db(); store = init_store()
 ensure_synced(db, store)
 client = MeetingClient()
-status = client.status()
+status = client.status(db)
+last_sync = db.last_sync()
+# Session isolation (public demo): conversations are scoped to THIS browser
+# session. NOTE: a session id is not authentication — never use this for
+# private enterprise data without real user accounts (see docs/MONITORING.md).
+if "session_id" not in st.session_state:
+    st.session_state.session_id = uuid.uuid4().hex
 
 # ---------- sidebar ----------
 with st.sidebar:
-    st.title("🧠 MeetMind AI")
+    st.title("MeetMind AI")
     st.caption("Your meetings. Your knowledge. One conversation.")
     st.divider()
     st.metric("Indexed meetings", db.meeting_count())
     st.metric("Vector chunks", store.count())
-    st.caption(f"MCP mode: **{status['mode']}** — {status['label']}")
+    st.caption(f"Data source: **{status['mode']}** — {status['label']}")
     st.caption(f"Embeddings/provider: {'Gemini' if is_live() else 'Local extractive (no API key)'}")
+    if last_sync:
+        st.caption(f"Last sync: {last_sync['created_at']} · fetched {last_sync['fetched']} · indexed {last_sync['indexed']} · failed {last_sync['failed']}")
     for w in validate_config():
         st.warning(w)
-    if st.button("➕ New conversation", use_container_width=True):
-        cid = db.create_conversation()
+    if st.button("New conversation", use_container_width=True):
+        cid = db.create_conversation(session_id=st.session_state.session_id)
         st.session_state.conversation_id = cid
         st.session_state.messages = []
         st.rerun()
-    st.subheader("Previous conversations")
-    for conv in db.list_conversations()[:10]:
-        if st.button(f"💬 {conv['title'] or 'Conversation ' + str(conv['conversation_id'])}", key=f"conv{conv['conversation_id']}"):
+    st.subheader("Previous conversations (this session)")
+    for conv in db.list_conversations(st.session_state.session_id)[:10]:
+        if st.button(f"{conv['title'] or 'Conversation ' + str(conv['conversation_id'])}", key=f"conv{conv['conversation_id']}"):
             st.session_state.conversation_id = conv["conversation_id"]
+            import json as _json
             st.session_state.messages = [
-                {"role": m["role"], "content": m["content"]} for m in db.get_messages(conv["conversation_id"])]
+                {"role": m["role"], "content": m["content"],
+                 "citations": _json.loads(m.get("citations") or "[]") if m.get("citations") else []}
+                for m in db.get_messages(conv["conversation_id"])]
             st.rerun()
     st.divider()
     st.subheader("Filters")
@@ -74,7 +85,7 @@ with st.sidebar:
     d_end = st.date_input("To date", value=None)
 
 if "conversation_id" not in st.session_state:
-    st.session_state.conversation_id = db.create_conversation()
+    st.session_state.conversation_id = db.create_conversation(session_id=st.session_state.session_id)
     st.session_state.messages = []
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -101,7 +112,10 @@ for msg in st.session_state.messages:
         st.markdown(msg["content"])
         for c in msg.get("citations") or []:
             with st.expander(f"Source [{c['id']}] — {c.get('title','')} ({c.get('date','')})"):
-                if c.get("speaker"): st.write(f"**Speaker:** {c['speaker']}")
+                who = c.get("speaker") or "Speaker unavailable"
+                role = f" ({c['role']})" if c.get("role") else ""
+                st.write(f"**Speaker:** {who}{role}")
+                st.write(f"**Timestamp:** {c.get('timestamp_display') or c.get('timestamp') or 'Timestamp unavailable'}")
                 st.write(f"**Evidence:** \"{c.get('excerpt','')}\"")
                 if c.get("source_url"): st.write(f"**Source:** {c['source_url']}")
 
@@ -128,16 +142,28 @@ if question:
             st.caption(f"Mode: {res['mode']} · {res['response_ms']:.0f} ms · retrieval retry: {'yes' if res['retried'] else 'no'}")
             for c in res["citations"]:
                 with st.expander(f"Source [{c['id']}] — {c.get('title','')} ({c.get('date','')})"):
-                    if c.get("speaker"): st.write(f"**Speaker:** {c['speaker']}")
+                    who = c.get("speaker") or "Speaker unavailable"
+                    role = f" ({c['role']})" if c.get("role") else ""
+                    st.write(f"**Speaker:** {who}{role}")
+                    st.write(f"**Timestamp:** {c.get('timestamp_display') or c.get('timestamp') or 'Timestamp unavailable'}")
                     st.write(f"**Evidence:** \"{c.get('excerpt','')}\"")
                     if c.get("source_url"): st.write(f"**Source:** {c['source_url']}")
             db.add_message(st.session_state.conversation_id, "user", question)
             db.add_message(st.session_state.conversation_id, "assistant", res["answer"], res["citations"])
-            db.log_query(question, res["retrieval_ms"], res["response_ms"],
-                         "abstain" if res["mode"] == "abstain" else "answered", len(res["citations"]))
+            db.log_query(question, res["retrieval_ms"], res["response_ms"], res.get("status", "answered"),
+                         len(res["citations"]), request_id=res.get("request_id", ""),
+                         guardrail=1 if res.get("guardrail") else 0)
             st.session_state.messages.append({"role": "user", "content": question})
             st.session_state.messages.append({"role": "assistant", "content": res["answer"], "citations": res["citations"]})
 
 if st.session_state.messages:
-    md = "\n\n".join(f"**{m['role']}:** {m['content']}" for m in st.session_state.messages)
-    st.download_button("⬇ Download conversation (Markdown)", md, file_name="meetmind_conversation.md", mime="text/markdown")
+    parts = []
+    for m in st.session_state.messages:
+        parts.append(f"**{m['role']}:** {m['content']}")
+        for c in m.get("citations") or []:
+            role_s = f" ({c['role']})" if c.get("role") else ""
+            ts_s = c.get("timestamp_display") or c.get("timestamp") or "Timestamp unavailable"
+            parts.append(f"> Source [{c.get('id')}] {c.get('title','')} ({c.get('date','')}), "
+                         f"{c.get('speaker') or 'Speaker unavailable'}{role_s}, {ts_s}: \"{c.get('excerpt','')}\"")
+    md = "\n\n".join(parts)
+    st.download_button("Download conversation (Markdown)", md, file_name="meetmind_conversation.md", mime="text/markdown")

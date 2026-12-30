@@ -5,9 +5,9 @@ from mcp_client import MeetingClient, MCPError
 import pytest
 
 def test_mock_status():
-    c = MeetingClient(mode="mock")
+    c = MeetingClient(mode="mock")  # legacy alias -> canonical MOCK_MCP
     s = c.status()
-    assert s["mode"] == "mock" and s["connected"] and s["meetings"] >= 15
+    assert s["mode"] == "MOCK_MCP" and s["connected"] and s["available_meetings"] >= 15
 
 def test_mock_list_and_search():
     c = MeetingClient(mode="mock")

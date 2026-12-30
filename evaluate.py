@@ -1,73 +1,178 @@
-"""Evaluation script: python evaluate.py
+"""Evaluation v2 — corrected, versioned, eligible-only metrics.
 
-Measures retrieval accuracy (expected meeting IDs in retrieved context),
-citation validity, answer correctness (expected-fact substring matching —
-a simple heuristic with known limits), abstention accuracy and latency.
-Without GOOGLE_API_KEY it runs deterministically in local/extractive mode
-and labels results accordingly. Scores are never fabricated.
+Usage:
+  python evaluate.py                # all v2 cases (original 24 preserved + new)
+  python evaluate.py --split dev    # development split only
+  python evaluate.py --split heldout
+
+Fixes vs v1 (senior review):
+- No automatic retrieval credit for cases without expected meetings (ineligible excluded).
+- Citation validity requires >=1 real citation on answered factual cases (v1 gave credit for none).
+- Correctness supports alternative phrasings (expected_facts_any groups).
+- Retrieval, citation, timestamp/speaker accuracy are separate metrics, each
+  computed only on eligible samples. LLM judging is NOT used (deterministic only).
+Results (with actual answers, citations, timings, provider models) are saved to
+data/evaluation_results.json and appended to the DB evaluation_runs table.
 """
 from __future__ import annotations
-import json, sys, time
+import argparse, json, sys, time
+from datetime import datetime, timezone
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
 
 from config import CONFIG
-from database import Database
-from mcp_client import MeetingClient
-import rag as rag_mod
-from rag import answer_question, NO_ANSWER
 from llm import is_live
+import rag as rag_mod
+from rag import answer_question, NO_ANSWER, _content_words
 
-def run_evaluation() -> dict:
-    db = Database(CONFIG["database_path"])
-    client = MeetingClient()
+APP_VERSION = "2.0.0"
+DATASET_VERSION = "2.0"
+
+def _pct95(values):
+    if not values: return 0.0
+    s = sorted(values)
+    rank = -(-95 * len(s) // 100)  # nearest-rank: ceil(0.95 * n)
+    return round(s[max(0, rank - 1)], 1)
+
+def _correct(case, ans: str) -> bool:
+    groups = case.get("expected_facts_any") or []
+    if groups:
+        return any(all(str(p).lower() in ans.lower() for p in g) for g in groups)
+    facts = case.get("expected_facts") or []
+    if facts:
+        return all(str(f).lower() in ans.lower() for f in facts)
+    return False
+
+def run_evaluation(split: str = "all", db=None) -> dict:
+    from database import Database
+    from mcp_client import MeetingClient
+    db = db or Database(CONFIG["database_path"])
     if db.meeting_count() == 0:
-        client.sync_meetings(db)
+        MeetingClient().sync_meetings(db)
     store = rag_mod.get_store()
     rag_mod.ensure_indexed(db.list_meetings(), store=store)
-    questions = json.loads((BASE / "data" / "evaluation_questions.json").read_text(encoding="utf-8"))
-    results, passed = [], 0
-    r_retr = r_cite = r_corr = r_abst = abst_n = 0
-    for q in questions:
+    all_cases = json.loads((BASE / "data" / "evaluation_questions_v2.json").read_text(encoding="utf-8"))
+    cases = [c for c in all_cases if split == "all" or c.get("split") == split]
+    results = []
+    for q in cases:
         t0 = time.time()
+        error = ""
         try:
-            res = answer_question(q["question"], store=store)
-            ans, cites, ctx = res["answer"], res["citations"], res["context"]
+            res = answer_question(q["question"], history=q.get("history") or [], store=store)
+            ans, cites, ctx, mode = res["answer"], res["citations"], res["context"], res["mode"]
         except Exception as e:
-            ans, cites, ctx = f"ERROR: {e}", [], []
+            ans, cites, ctx, mode, error = "", [], [], "error", str(e)[:200]
         ms = (time.time() - t0) * 1000
-        retrieved_ids = {c["metadata"].get("meeting_id") for c in ctx}
-        expected_ids = set(q.get("expected_meeting_ids", []))
-        retr_ok = expected_ids.issubset(retrieved_ids) if expected_ids else True
-        cite_ok = rag_mod.validate_citations(ans, cites) if cites else (q.get("expected_abstain") or ans != NO_ANSWER)
-        facts = q.get("expected_facts", [])
-        corr_ok = all(str(f).lower() in ans.lower() for f in facts) if facts else (q.get("expected_abstain") and ans == NO_ANSWER)
-        abst_ok = (ans == NO_ANSWER) == bool(q.get("expected_abstain"))
-        if q.get("expected_abstain"): abst_n += 1; r_abst += int(abst_ok)
-        r_retr += int(retr_ok); r_cite += int(cite_ok); r_corr += int(corr_ok)
-        ok = bool(retr_ok and cite_ok and (abst_ok if q.get("expected_abstain") else corr_ok))
-        passed += int(ok)
-        results.append({"question": q["question"], "category": q.get("category", ""),
-                        "retrieval_ok": bool(retr_ok), "citation_ok": bool(cite_ok),
-                        "correct": bool(corr_ok), "abstain_ok": bool(abst_ok),
-                        "passed": ok, "response_ms": round(ms, 1),
-                        "retrieved_meetings": sorted(x for x in retrieved_ids if x),
-                        "expected_meetings": sorted(expected_ids)})
-    n = len(questions) or 1
-    summary = {"total": len(questions), "passed": passed, "failed": len(questions) - passed,
-                 "retrieval_accuracy": round(r_retr / n, 3), "citation_validity": round(r_cite / n, 3),
-                 "answer_correctness": round(r_corr / n, 3),
-                 "abstention_accuracy": round(r_abst / abst_n, 3) if abst_n else None,
-                 "avg_response_ms": round(sum(r["response_ms"] for r in results) / n, 1)}
-    out = {"mode": "gemini" if is_live() else "local-extractive (no GOOGLE_API_KEY)",
-           "summary": summary, "results": results,
-           "limitations": "Correctness uses expected-fact substring matching; it cannot judge nuance or partial credit."}
+        exp_ids = set(q.get("expected_meeting_ids", []))
+        retr_ids = [c["metadata"].get("meeting_id") for c in ctx]
+        retr_set = set(retr_ids)
+        cited_ids = {c.get("meeting_id") for c in cites}
+        is_abstain_case = bool(q.get("expected_abstain"))
+        answered = mode in ("gemini", "extractive")
+        retr_hit = bool(exp_ids & retr_set) if exp_ids else None
+        recall = (len(exp_ids & retr_set) / len(exp_ids)) if exp_ids else None
+        mrr = 0.0
+        for rank, mid in enumerate(retr_ids, 1):
+            if mid in exp_ids:
+                mrr = 1.0 / rank; break
+        cite_valid = None
+        if answered:
+            cite_valid = bool(cites) and rag_mod.validate_citations(ans, cites)
+        cit_prec = (len(cited_ids & exp_ids) / len(cited_ids)) if (answered and exp_ids and cited_ids) else None
+        cit_cov = (len(cited_ids & exp_ids) / len(exp_ids)) if (answered and exp_ids) else None
+        exp_ts = set(q.get("expected_timestamps") or [])
+        ts_acc = None
+        if exp_ts and cites:
+            ts_acc = any(c.get("timestamp") in exp_ts for c in cites)
+        exp_spk = [s.lower() for s in (q.get("expected_speakers") or [])]
+        spk_acc = None
+        if exp_spk and cites:
+            spk_acc = any(any(e in (c.get("speaker") or "").lower() for e in exp_spk) for c in cites)
+        fact_words = _content_words(" ".join(q.get("expected_facts") or []))
+        ev_support = None
+        if answered and cites:
+            ev_support = any(len(fact_words & _content_words(c.get("excerpt", ""))) >= 1 for c in cites) if fact_words else None
+        correct = None if (is_abstain_case or mode in ("abstain", "guardrail", "error")) else _correct(q, ans)
+        abst_ok = (mode in ("abstain", "guardrail")) if is_abstain_case else None
+        refusal = (mode in ("abstain", "guardrail")) if not is_abstain_case else None
+        passed = True
+        if exp_ids and retr_hit is not None: passed = passed and bool(retr_hit)
+        if answered and cite_valid is not None: passed = passed and cite_valid
+        if not is_abstain_case and mode == "error": passed = False
+        if is_abstain_case: passed = passed and bool(abst_ok)
+        elif answered and correct is not None: passed = passed and correct
+        results.append({
+            "question": q["question"], "category": q.get("category", ""), "split": q.get("split", ""),
+            "original": bool(q.get("original")), "mode": mode, "answer": ans[:600],
+            "expected_facts": q.get("expected_facts", []), "expected_meetings": sorted(exp_ids),
+            "retrieved_meetings": sorted({x for x in retr_set if x}),
+            "retrieval_hit": retr_hit, "recall_at_k": recall, "mrr": round(mrr, 3),
+            "citation_valid": cite_valid, "citation_precision": cit_prec, "citation_coverage": cit_cov,
+            "timestamp_accuracy": ts_acc, "speaker_accuracy": spk_acc, "evidence_support": ev_support,
+            "correct": correct, "abstain_ok": abst_ok, "incorrect_refusal": refusal,
+            "citations": [{"id": c.get("id"), "meeting_id": c.get("meeting_id"), "speaker": c.get("speaker", ""),
+                           "timestamp": c.get("timestamp", "")} for c in cites],
+            "passed": bool(passed), "failure_reason": (error or _failure_reason(q, retr_hit, cite_valid, correct, abst_ok, mode)),
+            "response_ms": round(ms, 1),
+        })
+    def agg(rows):
+        def rate(key):
+            vals = [r for r in rows if r.get(key) is not None]
+            return (round(sum(1 for r in vals if r[key]) / len(vals), 3) if vals else None, len(vals))
+        def mean(key):
+            vals = [r[key] for r in rows if r.get(key) is not None]
+            return round(sum(vals) / len(vals), 3) if vals else None
+        times = [r["response_ms"] for r in rows]
+        rh, rh_n = rate("retrieval_hit"); cv, cv_n = rate("citation_valid")
+        cor, cor_n = rate("correct"); ab, ab_n = rate("abstain_ok")
+        tsr, ts_n = rate("timestamp_accuracy"); skr, sk_n = rate("speaker_accuracy")
+        return {
+            "total": len(rows), "passed": sum(1 for r in rows if r["passed"]),
+            "failed": sum(1 for r in rows if not r["passed"]),
+            "retrieval_hit_rate": rh, "retrieval_eligible": rh_n,
+            "recall_at_k": mean("recall_at_k"), "mrr": mean("mrr"),
+            "citation_validity": cv, "citation_eligible": cv_n,
+            "citation_precision": mean("citation_precision"), "citation_coverage": mean("citation_coverage"),
+            "timestamp_accuracy": tsr, "timestamp_eligible": ts_n,
+            "speaker_accuracy": skr, "speaker_eligible": sk_n,
+            "evidence_support_rate": rate("evidence_support")[0],
+            "answer_correctness": cor, "correctness_eligible": cor_n,
+            "abstention_accuracy": ab, "abstention_eligible": ab_n,
+            "incorrect_refusal_rate": rate("incorrect_refusal")[0],
+            "avg_response_ms": round(sum(times) / len(times), 1) if times else 0.0,
+            "p95_response_ms": _pct95(times),
+            "error_rate": round(sum(1 for r in rows if r["mode"] == "error") / len(rows), 3) if rows else 0.0,
+        }
+    summary = agg(results)
+    summary["by_split"] = {"dev": agg([r for r in results if r["split"] == "dev"]),
+                           "heldout": agg([r for r in results if r["split"] == "heldout"])}
+    summary["original_subset"] = agg([r for r in results if r["original"]])
+    provider = "gemini" if is_live() else "local-extractive"
+    out = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "dataset_version": DATASET_VERSION, "app_version": APP_VERSION,
+        "provider": provider, "embedding_model": CONFIG["embedding_model"],
+        "generation_model": CONFIG["gemini_model"], "split": split,
+        "summary": summary, "results": results,
+        "limitations": "Deterministic metrics only (no LLM judge). Correctness uses human-reviewed expected-fact phrase groups with alternatives; it cannot award partial credit for nuance.",
+    }
     (BASE / "data" / "evaluation_results.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    try: db.save_evaluation_run(DATASET_VERSION, provider, summary, results)
+    except Exception: pass
     return out
 
+def _failure_reason(q, retr_hit, cite_valid, correct, abst_ok, mode):
+    if mode == "error": return "runtime error"
+    if q.get("expected_abstain") and not abst_ok: return "should abstain/guardrail but answered"
+    if retr_hit is False: return "retrieval missed expected meeting(s)"
+    if cite_valid is False: return "citation validation failed"
+    if correct is False: return "answer did not contain expected facts"
+    return "" if retr_hit is not False else "retrieval miss"
+
 if __name__ == "__main__":
-    r = run_evaluation()
-    print(json.dumps(r["summary"], indent=2))
-    print(f"Mode: {r['mode']}")
+    ap = argparse.ArgumentParser(); ap.add_argument("--split", default="all", choices=["all", "dev", "heldout"])
+    args = ap.parse_args()
+    r = run_evaluation(args.split)
+    print(json.dumps(r["summary"], indent=2)); print("Provider:", r["provider"])

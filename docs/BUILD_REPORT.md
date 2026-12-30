@@ -121,3 +121,16 @@ python evaluate.py            # optional: evaluation
 1. **Gemini (optional but recommended):** create a key at https://aistudio.google.com/apikey, set `GOOGLE_API_KEY` in `.env` (or Streamlit secrets). Verify `GEMINI_MODEL`/`GEMINI_EMBEDDING_MODEL` names against current Google docs; rebuild the index after changing the embedding model.
 2. **Real Kept MCP:** obtain official endpoint/transport/auth from Kept docs, set `MCP_MODE=real` + `KEPT_MCP_URL/KEPT_MCP_TRANSPORT/KEPT_MCP_TOKEN`, then run a sync from the Meetings page to verify.
 3. **Deployment:** push to GitHub and deploy on Streamlit Community Cloud with secrets set; use synthetic data only on the public instance (SQLite/ChromaDB are ephemeral there).
+
+## 14. Senior-review addendum (2026-12-30, v2 — local, not yet pushed)
+
+An independent senior review cycle improved the project in place: real MCP
+communication in mock mode (3 explicit modes), moment-level strict citations,
+cosine-correct hybrid retrieval, dynamic DB-only insights, v2 schema +
+migrations + session isolation, corrected 58-case evaluation (original subset
+13/24 → 20/24; retrieval hit 1.000), monitoring page, 70 tests (82% core
+coverage), CI + Dockerfile. Per instructions, **nothing was pushed or deployed
+in this cycle** — the live site still runs v1 until the maintainer authorizes
+a push. Full details: `docs/FINAL_BUILD_REPORT.md` (compliance matrix +
+per-question disposition), `docs/EVALUATION_REPORT.md`, `docs/TESTING_REPORT.md`,
+`docs/AI_USAGE_AND_MISTAKES.md`.

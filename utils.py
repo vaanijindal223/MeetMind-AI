@@ -1,6 +1,6 @@
-"""Shared helpers: hashing, normalisation, logging."""
+"""Shared helpers: hashing, transcript-segment parsing, normalisation, logging."""
 from __future__ import annotations
-import hashlib, json, logging, re
+import hashlib, logging, re
 from datetime import datetime
 
 def setup_logging(level="INFO"):
@@ -12,53 +12,138 @@ def content_hash(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
 
 def stable_chunk_id(meeting_id: str, idx: int, text: str) -> str:
-    return f"{meeting_id}::chunk-{idx:04d}::{content_hash(text)}"
+    return f"{meeting_id}::chunk-{idx:04d}::{content_hash(text)[:8]}"
+
+# ---------- transcript segment parsing ----------
+# Line formats supported:
+#   [12:30] Sarah Chen (Project Manager): The deadline is confirmed...
+#   Sarah Chen (Project Manager): The deadline is confirmed...
+#   Sarah Chen: The deadline is confirmed...
+_SEG_RE = re.compile(
+    r"^\s*(?:\[(?P<ts>\d{1,2}:\d{2}(?::\d{2})?)\]\s*)?"
+    r"(?P<speaker>[A-Z][A-Za-z .'-]{1,60}?)\s*(?:\((?P<role>[^)]+)\))?\s*:\s*(?P<text>.+)$"
+)
+
+def parse_transcript(text: str) -> list[dict]:
+    """Parse plain-text transcript into structured segments. Unmatched lines become
+    segments with speaker='' and timestamp='' (never fabricated)."""
+    segments: list[dict] = []
+    if not text:
+        return segments
+    for raw in str(text).splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        m = _SEG_RE.match(line)
+        if m and m.group("text").strip():
+            segments.append({
+                "speaker": m.group("speaker").strip(),
+                "role": (m.group("role") or "").strip(),
+                "timestamp": (m.group("ts") or "").strip(),
+                "text": m.group("text").strip(),
+            })
+        else:
+            segments.append({"speaker": "", "role": "", "timestamp": "", "text": line})
+    # end times: next segment's timestamp within the same meeting (only if both parse as clock times)
+    for i, seg in enumerate(segments):
+        seg["segment_id"] = f"seg-{i:04d}"
+        nxt = segments[i + 1]["timestamp"] if i + 1 < len(segments) else ""
+        seg["end_timestamp"] = nxt if (seg["timestamp"] and nxt) else ""
+    return segments
+
+def segments_to_text(segments: list[dict]) -> str:
+    lines = []
+    for s in segments:
+        head = f"[{s['timestamp']}] " if s.get("timestamp") else ""
+        spk = s.get("speaker", "")
+        role = f" ({s['role']})" if s.get("role") else ""
+        lines.append(f"{head}{spk}{role}: {s['text']}" if spk else f"{head}{s['text']}")
+    return "\n".join(lines)
+
+def meeting_change_hash(m: dict, segments: list[dict]) -> str:
+    """Hash over transcript AND metadata so title/participant-only edits are detected."""
+    payload = "|".join([
+        str(m.get("title", "")), str(m.get("date", "")), str(m.get("project", "")),
+        ",".join(m.get("participants") or []), str(m.get("source_url", "")),
+        str(m.get("summary", "")), segments_to_text(segments),
+    ])
+    return content_hash(payload)
 
 def normalize_meeting(raw: dict, source_mode: str = "mock") -> dict | None:
-    """Normalise any meeting dict (mock or real) to one shape. Returns None if invalid."""
+    """Normalise any meeting dict (mock MCP / real Kept / JSON) to one canonical shape.
+
+    Returns dict with structured `segments` preserved. Returns None if no meeting_id."""
     if not isinstance(raw, dict):
         return None
     mid = str(raw.get("meeting_id") or raw.get("id") or "").strip()
     if not mid:
         return None
+    # structured segments (preferred) or plain text or list-of-segments
+    segments: list[dict] = []
+    raw_segments = raw.get("segments")
     transcript = raw.get("transcript") or raw.get("transcript_text") or ""
-    if isinstance(transcript, list):  # list of {speaker, timestamp, text}
-        parts = []
+    if isinstance(raw_segments, list) and raw_segments:
+        for seg in raw_segments:
+            if isinstance(seg, dict):
+                segments.append({
+                    "speaker": str(seg.get("speaker", "")).strip(),
+                    "role": str(seg.get("role", "")).strip(),
+                    "timestamp": str(seg.get("timestamp") or seg.get("start_time") or "").strip(),
+                    "end_timestamp": str(seg.get("end_timestamp") or seg.get("end_time") or "").strip(),
+                    "text": str(seg.get("text", "")).strip(),
+                })
+        segments = [s for s in segments if s["text"]]
+        for i, s in enumerate(segments):
+            s["segment_id"] = s.get("segment_id") or f"seg-{i:04d}"
+    elif isinstance(transcript, list):
+        segs = []
         for seg in transcript:
             if isinstance(seg, dict):
-                spk = seg.get("speaker", "Unknown")
-                ts = seg.get("timestamp", "")
-                txt = seg.get("text", "")
-                parts.append(f"[{ts}] {spk}: {txt}" if ts else f"{spk}: {txt}")
+                segs.append({
+                    "speaker": str(seg.get("speaker", "")).strip(),
+                    "role": str(seg.get("role", "")).strip(),
+                    "timestamp": str(seg.get("timestamp") or "").strip(),
+                    "end_timestamp": str(seg.get("end_timestamp") or "").strip(),
+                    "text": str(seg.get("text", "")).strip(),
+                })
             else:
-                parts.append(str(seg))
-        transcript = "\n".join(parts)
-    summary = raw.get("summary") or ""
+                segs.append({"speaker": "", "role": "", "timestamp": "", "end_timestamp": "", "text": str(seg)})
+        segments = parse_transcript(segments_to_text([dict(s, segment_id=f"seg-{i:04d}") for i, s in enumerate(segs)])) if segs else []
+        # parse_transcript re-derives segment text from lines; keep simple structured copy instead:
+        segments = [s for s in segs if s["text"]]
+        for i, s in enumerate(segments):
+            s["segment_id"] = f"seg-{i:04d}"
+            if not s["end_timestamp"] and i + 1 < len(segments):
+                s["end_timestamp"] = segments[i + 1]["timestamp"] if s["timestamp"] else ""
+    else:
+        segments = parse_transcript(str(transcript))
     participants = raw.get("participants") or []
     if isinstance(participants, str):
         participants = [p.strip() for p in participants.split(",") if p.strip()]
-    date = str(raw.get("date") or raw.get("meeting_date") or "")
-    return {
+    m = {
         "meeting_id": mid,
         "title": str(raw.get("title") or raw.get("meeting_title") or "Untitled Meeting"),
-        "date": date,
+        "date": str(raw.get("date") or raw.get("meeting_date") or ""),
         "participants": participants,
         "project": str(raw.get("project") or raw.get("project_name") or "MeetMind Demo Project"),
-        "summary": summary,
-        "transcript": transcript,
+        "summary": str(raw.get("summary") or ""),
+        "transcript": segments_to_text(segments),
+        "segments": segments,
         "decisions": raw.get("decisions") or [],
         "action_items": raw.get("action_items") or [],
         "deadlines": raw.get("deadlines") or [],
         "risks": raw.get("risks") or [],
-        "source_url": raw.get("source_url") or "",
+        "source_url": str(raw.get("source_url") or ""),
         "source_mode": raw.get("source_mode") or source_mode,
-        "content_hash": content_hash(transcript + summary + str(date)),
     }
+    m["content_hash"] = meeting_change_hash(m, segments)
+    return m
 
 def parse_date(s: str):
+    s = str(s or "")
     for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%S", "%d %B %Y", "%B %d, %Y", "%d-%m-%Y"):
         try:
-            return datetime.strptime(str(s)[:10] if fmt == "%Y-%m-%d" else str(s), fmt)
+            return datetime.strptime(s[:10] if fmt == "%Y-%m-%d" else s, fmt)
         except Exception:
             continue
     return None
@@ -66,7 +151,7 @@ def parse_date(s: str):
 def date_in_range(date_str: str, start=None, end=None) -> bool:
     d = parse_date(date_str)
     if d is None:
-        return True  # unknown dates don't get filtered out
+        return True
     if start and d < parse_date(str(start)):
         return False
     if end and d > parse_date(str(end)):

@@ -1,96 +1,110 @@
-"""Insights page: decision tracker, action items, conflicts, summaries."""
+"""Insights page — 100% dynamic from SQLite records of the ACTIVE dataset.
+No sample JSON reads, no hardcoded meetings/people/dates/conflicts."""
 import csv, io
 import streamlit as st
 st.set_page_config(page_title="MeetMind AI — Insights", layout="wide")
 
 from config import CONFIG
 from database import Database
-from llm import extract_insights, summarize_meeting, is_live
+from insights import build_decision_tracker, build_action_items, build_risks, detect_conflicts, meeting_metrics, summarize_meeting
+from llm import summarize_meeting as llm_summarize, is_live
 from utils import content_hash
 
 db = Database(CONFIG["database_path"])
-meetings = db.list_meetings()
+metrics = meeting_metrics(db)
 
-st.title("📊 Insights")
-if not meetings:
+st.title("Insights")
+if metrics["total_meetings"] == 0:
     st.info("No meetings indexed yet. Go to the Meetings page and synchronize.")
     st.stop()
 
-c1, c2, c3, c4 = st.columns(4)
-all_decisions = [(m, d) for m in meetings for d in (m.get("_dec") or [])]
-# decisions/action items are stored inside transcript-derived fields in JSON; DB keeps transcript+summary.
-# We parse structured fields from the source JSON via DB summary/transcript heuristics:
-import json
-from pathlib import Path
-src = {}
-p = Path(CONFIG["sample_meetings_path"])
-if p.exists():
-    raw = json.loads(p.read_text(encoding="utf-8"))
-    for m in raw.get("meetings", []):
-        src[m["meeting_id"]] = m
+c1, c2, c3, c4, c5 = st.columns(5)
+c1.metric("Total meetings", metrics["total_meetings"])
+c2.metric("Indexed", metrics["indexed_meetings"])
+c3.metric("Decisions", metrics["decisions"])
+c4.metric("Action items", metrics["action_items"])
+c5.metric("Risks", metrics["risks"])
 
-decisions, actions, risks = [], [], []
-for m in meetings:
-    s = src.get(m["meeting_id"], {})
-    for d in s.get("decisions", []):
-        decisions.append({"text": d.get("text", ""), "status": d.get("status", "Confirmed"), "date": m["date"], "meeting": m["title"]})
-    for a in s.get("action_items", []):
-        actions.append({**a, "source": m["title"]})
-    for r in s.get("risks", []):
-        risks.append({"risk": r, "date": m["date"], "meeting": m["title"]})
-
-c1.metric("Total meetings", len(meetings))
-c2.metric("Decisions tracked", len(decisions))
-c3.metric("Action items", len(actions))
-c4.metric("Risks", len(risks))
-
-st.bar_chart({m["date"]: 1 for m in meetings})
+st.subheader("Meeting activity")
+st.bar_chart(metrics["meetings_by_month"] or {"none": 0})
 
 st.subheader("Decision tracker")
-for d in sorted(decisions, key=lambda x: x["date"]):
-    st.write(f"- **[{d['status']}]** {d['text']} — {d['date']} ({d['meeting']})")
+decisions = build_decision_tracker(db)
+if decisions:
+    st.dataframe(
+        [{"Decision": d["text"], "Status": d["status"], "Date": d["date"],
+          "Meeting": d["meeting_title"], "Speaker": d.get("speaker", ""),
+          "Timestamp": d.get("timestamp") or "Timestamp unavailable"} for d in decisions],
+        use_container_width=True)
+    for d in decisions:
+        if d.get("previous_related"):
+            with st.expander(f"History behind: {d['text'][:70]}..."):
+                for p in d["previous_related"]:
+                    st.write(f"- **[{p['status']}]** {p['text']} — {p['date']} ({p['meeting_title']})")
+else:
+    st.info("No decisions recorded for the active dataset yet.")
 
 st.subheader("Action items")
+actions = build_action_items(db)
 if actions:
-    st.dataframe(actions, use_container_width=True)
-    buf = io.StringIO(); w = csv.DictWriter(buf, fieldnames=list(actions[0].keys())); w.writeheader(); w.writerows(actions)
-    st.download_button("⬇ Download action items (CSV)", buf.getvalue(), "action_items.csv", "text/csv")
+    rows = [{"Task": a["task"], "Assigned to": a.get("assignee") or "Unknown",
+             "Deadline": a.get("deadline") or "Unknown", "Status": a.get("status") or "Unknown",
+             "Source meeting": a["meeting_title"],
+             "Evidence": a.get("timestamp") or "Timestamp unavailable"} for a in actions]
+    st.dataframe(rows, use_container_width=True)
+    buf = io.StringIO(); w = csv.DictWriter(buf, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
+    st.download_button("Download action items (CSV)", buf.getvalue(), "action_items.csv", "text/csv")
 else:
-    st.info("No action items found.")
+    st.info("No action items recorded for the active dataset yet.")
 
 st.subheader("Risks")
-for r in risks:
-    st.write(f"- {r['risk']} — {r['date']} ({r['meeting']})")
+risks = build_risks(db)
+if risks:
+    st.dataframe(
+        [{"Risk": r["text"], "Severity": r.get("severity") or "Not recorded",
+          "Owner": r.get("owner") or "Not recorded", "Status": r.get("status") or "Open",
+          "Date": r.get("meeting_date", ""), "Meeting": r["meeting_title"]} for r in risks],
+        use_container_width=True)
+else:
+    st.info("No risks recorded for the active dataset yet.")
 
-st.subheader("Conflict detection")
-c1_, c2_ = st.columns(2)
-with c1_:
-    st.write("**Earlier statement**")
-    st.write("Deployment planned for **December 20** (tentative proposal) — M01, 2025-11-03")
-with c2_:
-    st.write("**Later statement**")
-    st.write("Final deployment deadline confirmed for **December 30** — M15, 2025-12-19")
-st.warning("Status: **Resolved by supersession** — December 30 supersedes December 20 and December 25 (see M15). Earlier dates remain in the record.")
-st.write("- Session timeout: **Unresolved** in M07 (2025-11-25) → **Resolved to 30 minutes** in M14 (2025-12-18).")
-st.write("Note: conflicts above are derived from the indexed evidence; always verify in the cited transcripts.")
+st.subheader("Conflict and decision history (auto-detected)")
+conflicts = detect_conflicts(db)
+if conflicts:
+    for c in conflicts:
+        e, l = c["earlier"], c["later"]
+        with st.expander(f"{e['date']} → {l['date']}: {c['topic_overlap'][:3]} — {c['resolution']}"):
+            st.write(f"**Earlier [{e['status']}]** ({e['meeting_title']}, {e['date']}"
+                     + (f", {e['speaker']}" if e.get("speaker") else "")
+                     + f", {e.get('timestamp') or 'Timestamp unavailable'}): {e['text']}")
+            st.write(f"**Later [{l['status']}]** ({l['meeting_title']}, {l['date']}"
+                     + (f", {l['speaker']}" if l.get("speaker") else "")
+                     + f", {l.get('timestamp') or 'Timestamp unavailable'}): {l['text']}")
+            st.write(f"**Resolution:** {c['resolution']}")
+else:
+    st.info("No topic-linked decision pairs detected in the active dataset.")
 
-st.subheader("Meeting summaries (Gemini when key available; otherwise cached extract)")
+st.subheader("Meeting summaries")
+meetings = db.list_meetings()
 sel = st.selectbox("Select meeting", [m["title"] for m in meetings])
 m = next(x for x in meetings if x["title"] == sel)
-chash = content_hash(m.get("transcript", ""))
-cached = db.get_insight(chash, "summary")
 if st.button("Generate summary"):
+    chash = content_hash(m.get("transcript", "") + m.get("content_hash", ""))
+    cached = db.get_insight(chash, "summary")
     if cached:
-        st.success("Loaded cached summary (content hash match).")
-        st.write(cached)
+        st.caption("Cached summary (content-hash match).")
+        st.write(str(cached))
     elif is_live():
-        s = summarize_meeting(m.get("transcript", ""))
+        s = llm_summarize(m.get("transcript", ""))
         if s:
-            db.save_insight(chash, "summary", s)
-            st.write(s)
+            db.save_insight(chash, "summary", s); st.write(s)
         else:
-            st.warning("Gemini returned no summary. Showing stored source summary.")
-            st.write(m.get("summary", ""))
+            st.write(summarize_meeting(m, db)["discussion_points"])
     else:
-        st.info("No GOOGLE_API_KEY configured — showing the stored meeting summary (no fabricated AI text).")
-        st.write(m.get("summary", ""))
+        s = summarize_meeting(m, db)
+        st.caption("Offline summary from stored records — no fabricated AI text.")
+        st.write("**Main discussion points:**", s["discussion_points"])
+        st.write("**Decisions:**", [d.get("text") for d in s["decisions"]] or "None recorded")
+        st.write("**Action items:**", [a.get("task") for a in s["action_items"]] or "None recorded")
+        st.write("**Risks:**", [r.get("text") for r in s["risks"]] or "None recorded")
+        st.write("**Open questions:**", [d.get("text") for d in s["open_questions"]] or "None recorded")

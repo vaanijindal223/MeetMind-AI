@@ -63,6 +63,13 @@ def embed_texts(texts: list[str]) -> tuple[list[list[float]], str]:
         log.warning("Gemini embedding failed (%s); falling back to local embeddings", e)
         return local_embed_batch(texts), "local"
 
+def embedding_signature(provider: str, dim: int) -> dict:
+    """Identity of an embedding space. Stored with the index; a change in any
+    field means existing vectors are incompatible and must be rebuilt."""
+    return {"provider": provider,
+            "model": CONFIG["embedding_model"] if provider == "gemini" else "local-hash-384",
+            "dim": dim, "version": "1"}
+
 def embed_question(text: str):
     embs, provider = embed_texts([text])
     return embs[0], provider

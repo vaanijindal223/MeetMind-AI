@@ -43,22 +43,28 @@ Python 3.11 · Streamlit · `google-genai` SDK · Gemini embeddings · ChromaDB 
 ```
 MeetMind-AI/
 ├── app.py                  # AI Chat page (entry point)
-├── mcp_client.py           # MCP client (mock + real discovery-based mode)
-├── mock_mcp_server.py      # Local mock MCP server (synthetic data)
-├── rag.py                  # Chunking, ChromaDB, retrieval, citations, answers
+├── mcp_client.py           # MCP client: MOCK_MCP (stdio) / REAL_KEPT / LOCAL_JSON
+├── mock_mcp_server.py      # Local mock MCP server (synthetic data, real MCP)
+├── rag.py                  # Segment chunking, hybrid retrieval, strict citations
+├── insights.py             # Dynamic insights from SQLite (no hardcoded data)
 ├── llm.py                  # Gemini client + local embedding fallback
-├── database.py             # SQLite persistence
-├── utils.py                # Hashing, normalisation, dates
+├── database.py             # SQLite: meetings, segments, structured rows, logs
+├── utils.py                # Segment parsing, hashing, normalisation, dates
 ├── config.py               # Env/streamlit-secrets configuration
 ├── pages/
-│   ├── 1_Meetings.py
-│   ├── 2_Insights.py
-│   └── 3_Evaluation.py
+│   ├── 0_Overview.py  1_Meetings.py  2_Insights.py
+│   ├── 3_Evaluation.py  4_Monitoring.py  5_Connection.py
 ├── data/
 │   ├── sample_meetings.json        # 16 synthetic meetings
-│   └── evaluation_questions.json   # 24 evaluation questions
-├── tests/                  # test_rag.py, test_database.py, test_mcp.py, test_app.py
-├── docs/                   # HLD.md, LLD.md, BUILD_REPORT.md
+│   ├── evaluation_questions.json   # original 24 (immutable baseline)
+│   └── evaluation_questions_v2.json# 58 cases, dev/held-out split
+├── tests/                  # 70 tests (unit + MCP stdio integration + AppTest)
+├── docs/                   # ARCHITECTURE, DATABASE_SCHEMA, MCP_INTEGRATION,
+│                           # RAG_PIPELINE, TESTING/EVALUATION_REPORT, DEPLOYMENT,
+│                           # MONITORING, AI_USAGE_AND_MISTAKES, INTERVIEW_GUIDE,
+│                           # DEMO_SCRIPT, FINAL_BUILD_REPORT, HLD, LLD
+├── .github/workflows/      # CI: pytest + evaluator
+├── Dockerfile              # optional container run
 ├── evaluate.py
 ├── requirements.txt
 ├── .env.example
@@ -109,40 +115,39 @@ streamlit run app.py        # http://localhost:8501
 
 First launch auto-synchronises the 16 synthetic meetings from the mock MCP source and indexes them.
 
-## Mock MCP setup (default, verified)
+## MCP modes (three, clearly separated)
 
-`MCP_MODE=mock` serves `data/sample_meetings.json` through the same client abstraction. You can also run the real MCP server over stdio and connect any MCP client to it:
+| `MCP_MODE` | Mode | Behaviour |
+|---|---|---|
+| `mock` (default) | **MOCK_MCP** | **Actual MCP over stdio** to `mock_mcp_server.py` — the app really connects, discovers tools, and fetches detail/transcripts through the protocol ✅ verified by integration tests |
+| `real` | **REAL_KEPT** | Kept over SSE/HTTP. Implemented with runtime tool discovery + schema validation, **pending external verification** — no endpoints/tool names assumed; values must come from Kept's official docs |
+| `local_json` | **LOCAL_JSON** | Explicit offline fallback reading the JSON file directly (labelled *not MCP* in the UI) |
 
 ```bash
-python mock_mcp_server.py   # tools: list_meetings, get_meeting, get_transcript, search_meetings
+python mock_mcp_server.py   # standalone mock server (stdio): list_meetings, get_meeting, get_transcript, search_meetings
 ```
 
-These tool names are **mock capabilities**, not assumptions about Kept.
+See `docs/MCP_INTEGRATION.md` for the workflow, SDK-2.x compatibility fixes, and Kept configuration. The Connection page shows live mode/tool/sync status.
 
-## Real Kept MCP setup (configuration required — not yet verified)
-
-1. Obtain Kept's official MCP endpoint, transport (HTTP/SSE/stdio) and authentication method from Kept's documentation. **Do not guess these.**
-2. Set `MCP_MODE=real`, `KEPT_MCP_URL`, `KEPT_MCP_TRANSPORT`, `KEPT_MCP_TOKEN` in `.env`.
-3. The client connects with the official MCP SDK, **discovers tools at runtime** via `list_tools`, and calls the first discovered meeting-listing/search tool — no Kept tool names are hardcoded.
-4. Click **Synchronize meetings** on the Meetings page. A successful sync (fetched > 0) is the verification test.
-
-Status: real Kept integration is implemented as a discovery-based path but **unverified** — no Kept credentials/endpoint were available during the build. The UI always shows whether you are on mock or real data.
+> **Live deployment:** https://meetmind-ai-app.streamlit.app/ (synthetic mock data; Gemini verified live — embeddings 200 OK, generation via `gemini-3.5-flash-lite`).
 
 ## Testing
 
 ```bash
-python -m pytest tests -v     # 20 tests, no API key or paid calls required
+python -m pytest tests -v     # 70 tests, no API key or paid calls required
+python -m pytest tests --cov=rag --cov=database --cov=mcp_client --cov=insights --cov=utils --cov=llm --cov=evaluate --cov-report=term-missing
 ```
 
-Tests use deterministic local embeddings (no network). Coverage: chunking, normalisation, dedup, SQLite persistence, Chroma/in-memory retrieval, metadata filters, citation validation, abstention, prompt-injection handling, mock MCP sync, and Streamlit AppTest startup.
+Coverage includes: transcript parsing, chunk bounds, strict citation validation, hybrid retrieval, foreign-dataset insights, DB migration + session isolation, **real stdio MCP integration**, embedding-compatibility guard, evaluator units + a full dev-split run, and AppTest for all 7 pages. Core-module coverage ≈82%. See `docs/TESTING_REPORT.md`.
 
 ## Evaluation
 
 ```bash
-python evaluate.py            # writes data/evaluation_results.json
+python evaluate.py            # all 58 v2 cases (offline-deterministic by default)
+python evaluate.py --split heldout
 ```
 
-24 questions (factual, cross-meeting, decision-history, action-item, conflict, follow-up, summary, unanswerable, prompt-injection). Metrics: retrieval accuracy (expected meeting IDs ⊆ retrieved), citation validity, answer correctness (expected-fact substring matching — a heuristic that cannot judge nuance), abstention accuracy, latency. Without `GOOGLE_API_KEY` it runs in labelled local-extractive mode. See `docs/BUILD_REPORT.md` for the actual measured results.
+Dataset **v2.0** (`data/evaluation_questions_v2.json`): the original 24 cases verbatim + 34 new (timestamps/speakers, follow-ups, topic-switch, ambiguous, guardrails), dev/held-out split. Eligible-only metrics: retrieval hit **0.959**, Recall@K 0.922, MRR 0.652, citation validity **1.000**, timestamp/speaker accuracy 1.000, correctness 0.756, abstention 1.000 (offline run, 47/58 passed; original subset 20/24 vs 13/24 baseline). Full before/after + per-question analysis: `docs/EVALUATION_REPORT.md`.
 
 ## Deployment
 
@@ -156,9 +161,10 @@ Keys only via env vars/secrets (never committed); parameterised SQL; questions t
 
 ## Known limitations
 
-- Local extractive mode answers less fluently than Gemini and may abstain on paraphrased questions (measured correctness 58% locally; Gemini mode unverified without a key).
-- Correctness scoring is substring-based; partial credit is not awarded.
-- Conflict detection on the Insights page surfaces the known deployment-date and session-timeout evidence chains; it is evidence-assisted, not a general contradiction prover.
+- Offline correctness is 0.756 (v2, deterministic scoring); live Gemini generation is verified working on the deployed app, but a full live 58-question run is a manual quota step (see `docs/EVALUATION_REPORT.md`).
+- Four original-24 questions still fail *offline* correctness on exact-phrase rubric grounds despite correct retrieval/answers (documented per-question — originals are immutable).
+- Conflict detection pairs topic-linked decisions from stored records; it flags candidates for review and only claims resolution with supersession evidence.
+- SQLite/ChromaDB are single-instance and ephemeral on Streamlit Cloud (auto re-sync on boot); session-scoped history is demo isolation, **not authentication** — private data needs real accounts.
 - ChromaDB persistence requires a working `grpcio`/Chroma install; if Chroma cannot load, the app transparently falls back to an in-memory vector store (data re-indexes on startup).
 
 ## Future enhancements

@@ -70,3 +70,12 @@ Evidence IDs `[1..n]` are assigned **before** prompting. `make_citations` builds
 | DB locked/missing dirs | Auto-created on init (`data/` + schema) |
 
 Logging (`logging`, module `meetmind.*`): startup, sync counts, indexing provider, retrieval/generation paths. Keys and transcripts are never logged.
+
+## 8. V2 module changes
+
+- `utils.parse_transcript` — structured segments (`speaker`, `role`, `timestamp`, `end_timestamp`, `segment_id`); `meeting_change_hash` covers metadata so title/participant edits are detected.
+- `rag.chunk_segments` — hard ≤ chunk_size bound (fixes 400/460/280 overflow); chunks carry `segments_json` metadata. `retrieve_context` = semantic + BM25 hybrid over the filtered corpus (filters first), diversity caps, timeline intent. `evidence_metrics` + re-verification after the single retry. `validate_citations` strict (uncited factual answers rejected). `is_guardrail_request` pre-check. `index_compatible`/`ensure_indexed` handle embedding-signature and stale-format rebuilds; Chroma collection is cosine-space, versioned (`meetmind_version=3`).
+- `database.py` — per-operation connections, additive migrations, `transcript_segments/decisions/action_items/risks/citations/sync_logs/index_metadata/evaluation_runs` tables, `session_id` on conversations, indexing states pending→processing→indexed|failed.
+- `mcp_client.py` — canonical modes MOCK_MCP/REAL_KEPT/LOCAL_JSON; stdio/SSE/HTTP transports fixed for SDK 2.4.1 (headers via `create_mcp_http_client`, 2-tuple streams, `input_schema`, `structured_content={"result": ...}` unwrap); schema-validated tool selection; sync logging + reconciliation.
+- `insights.py` (new) — DB-only tracker/conflict/summary builders + offline heuristic extraction for unstructured sources.
+- `evaluate.py` — v2 dataset (58, dev/held-out), eligible-only metrics, failure reasons, DB-persisted runs.

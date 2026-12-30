@@ -75,3 +75,12 @@ flowchart TD
 | Tests | Pytest (+ Streamlit AppTest) | Deterministic doubles; no paid calls |
 
 Alternatives explicitly rejected per brief: LangChain/LangGraph, FastAPI/Flask, PostgreSQL/MongoDB, Redis/Celery, local ML models.
+
+## 7. V2 changes (senior review, 2026-12-30)
+
+- **MCP:** three explicit modes — MOCK_MCP (real stdio MCP, verified), REAL_KEPT (discovery-based, pending verification), LOCAL_JSON (offline fallback). See `docs/MCP_INTEGRATION.md`.
+- **Citations:** moment-level (speaker/role/timestamp/exact segment) with strict validation; see `docs/RAG_PIPELINE.md`.
+- **Insights:** fully dynamic from SQLite via new `insights.py`; zero hardcoded dataset content (foreign-dataset tested).
+- **UI:** 7 pages (Overview, Chat, Meetings, Insights, Evaluation, Monitoring, Connection), navy/slate theme, session-scoped history, `PUBLIC_DEMO` admin gating.
+- **Evaluation:** v2 dataset (58 cases, dev/held-out), eligible-only metrics; original subset 13/24 → 20/24.
+- **Monitoring:** query/sync logs with request IDs and rule-based alerts on the Monitoring page. Details: `docs/MONITORING.md`, schema: `docs/DATABASE_SCHEMA.md`.

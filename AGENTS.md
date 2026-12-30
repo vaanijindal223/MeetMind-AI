@@ -1,30 +1,35 @@
 # AGENTS.md — MeetMind AI development notes
 
-## Status: COMPLETE (mock/offline verified)
+## Status: V2 REVIEW COMPLETE (local, uncommitted-push pending maintainer approval)
 
-End-to-end build finished. See `docs/BUILD_REPORT.md` for measured test/eval results.
+Senior-review cycle implemented Phases 1–14 locally. Do **not** push/deploy or
+touch production secrets without explicit maintainer authorization (see
+`docs/DEPLOYMENT.md`). Live site still runs v1 code until a push is authorized:
+https://meetmind-ai-app.streamlit.app/
 
-- Tests: `.\.venv\Scripts\python.exe -m pytest tests -q` → **20 passed**
-- Evaluation (no API key): retrieval 0.875, citation 0.833, correctness 0.583, abstention 0.833 (24 Qs)
-- Streamlit verified live: HTTP 200 via `python -m streamlit run app.py`
+- Tests: `.\.venv\Scripts\python.exe -m pytest tests -q` → **70 passed**; core coverage ≈82%
+- Evaluation v2 (offline): 47/58 · retrieval hit 0.959 · citation/timestamp/speaker 1.000 · correctness 0.756; original-24 subset **20/24** (baseline 13/24)
+- Clean-install verified in a fresh venv; CI added (`.github/workflows/tests.yml`)
 
-## Architecture (one line each)
+## Current architecture
 
-- `app.py` + `pages/` — Streamlit UI (chat / meetings / insights / evaluation)
-- `rag.py` — chunking, ChromaDB (in-memory fallback), retrieval+rerank, retry, citations, abstention
-- `llm.py` — Gemini (`google-genai`) or labelled local embeddings + extractive answers
-- `mcp_client.py` — mock JSON mode; real mode does runtime `list_tools` discovery (no invented Kept tools)
-- `mock_mcp_server.py` — MCP server over synthetic data (SDK 1.x FastMCP / 2.x MCPServer tolerant)
-- `database.py` — SQLite: meetings (hash dedup), conversations, messages, query_logs, insights
+- `app.py` + `pages/` (0 Overview, 1 Meetings, 2 Insights, 3 Evaluation, 4 Monitoring, 5 Connection)
+- `rag.py` — segment-aware chunking (hard size bound), hybrid semantic+BM25 retrieval, evidence metrics + retry re-verification, strict moment-level citations, guardrails, embedding-signature compatibility, cosine Chroma collection
+- `insights.py` — dynamic DB-only insights (decisions/actions/risks/conflicts); heuristic fallback for unstructured sources
+- `mcp_client.py` — modes: MOCK_MCP (real stdio MCP ✅), REAL_KEPT (discovery-based, pending verification), LOCAL_JSON (offline fallback)
+- `database.py` — SQLite v2: segments/structured tables, sync/query/eval logs, index metadata, session-scoped conversations, migrations
+- `llm.py` — Gemini primary (`gemini-3.5-flash-lite` default; 2.5-flash retired), labelled local fallback
 
-## Resume / next steps (if continuing)
+## Resume / next steps
 
-1. Set `GOOGLE_API_KEY` in `.env` → verify Gemini embedding model name → Meetings page → **Rebuild index** → re-run `python evaluate.py` for live scores.
-2. Real Kept: fill `MCP_MODE=real`, `KEPT_MCP_URL`, `KEPT_MCP_TRANSPORT`, `KEPT_MCP_TOKEN` from official Kept MCP docs only; verify via a sync.
-3. Environment quirk: this sandbox's Windows App Control blocks venv `.exe` shims and the grpcio DLL → launch with `python -m streamlit ...`; ChromaDB falls back to in-memory automatically.
+1. Maintainer: review diff, then `git push` → Streamlit Cloud auto-redeploys; set `PUBLIC_DEMO=true` in Secrets for the public instance.
+2. Optional live eval: `python evaluate.py` with `GOOGLE_API_KEY` set locally (quota-consuming; keep separate from offline numbers).
+3. Real Kept: fill `MCP_MODE=real` + Kept values from official docs only; verify via Connection page discovery + a sync.
+4. Known v1-era sandbox quirk may still apply: launch Streamlit via `python -m streamlit ...` if `.exe` shims are blocked.
 
 ## Rules
 
 - Never invent Kept endpoints/tool names or fake AI/eval results. Label mock/local modes in UI.
 - No API keys in code or git. `.env`, `*.db`, `data/chroma/` are gitignored.
-- Keep dependencies minimal (see `requirements.txt`, pinned working versions).
+- Keep dependencies minimal (pinned versions in `requirements.txt`).
+- Full report: `docs/FINAL_BUILD_REPORT.md`; mistakes log: `docs/AI_USAGE_AND_MISTAKES.md`.
