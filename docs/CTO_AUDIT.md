@@ -1,5 +1,8 @@
 # Independent CTO Audit — MeetMind AI (2026-12-30)
 
+> **HISTORICAL AUDIT SNAPSHOT — superseded by the addendum at the end of this file.**
+> Everything from this banner to the `Final re-verification addendum` heading records the repository **as it was at the time of that audit**: 71 tests, offline 47/58, original-24 20/24, score 7.5/10, and action-list step 2 ("Rebuild index once"). Those figures and that step are **not current**: the final verification cycle fixed the 13 baseline positions (now 58/58 offline, original-24 24/24), grew the suite to 132 collected (131 passed, 1 skipped), and made the manual Rebuild button disabled under `PUBLIC_DEMO=true` (Reboot triggers the automatic rebuild instead). See the addendum below and `docs/FINAL_BUILD_REPORT.md` for current numbers.
+
 Scope: full repository re-verification against Project 8.2, **not** trusting
 prior reports. Methods: source inspection, fresh test execution, a brand-new
 synthetic dataset (OrbitPay: different people/dates/project/decisions),
@@ -88,3 +91,51 @@ session isolation is not auth, single-instance storage limits.
 2. In Streamlit Secrets add/keep: `GOOGLE_API_KEY`, `MCP_MODE="mock"`, `PUBLIC_DEMO=true` → Save → Reboot app → Meetings → Rebuild index once.
 3. (Optional, strengthens evaluation section) Run one **live** evaluation with your key and file it separately from offline numbers: `python evaluate.py` (uses quota).
 4. (Only when Kept access exists) Set `MCP_MODE=real` + Kept's official values, verify via Connection page discovery + one sync; until then keep claiming mock-verified only.
+
+---
+
+## Final re-verification addendum (2026-12-30)
+
+This addendum re-audits the final working tree after the hardening/verification cycle. All earlier sections above are retained as a **historical snapshot** (7.5/10 at that time, 47/58 offline, 71 tests); the evidence and score below supersede them. Nothing was pushed, deployed, or changed in production Secrets.
+
+### Tests, coverage, and installation
+
+| Check | Fresh result |
+|---|---|
+| Full suite (`pytest tests -o addopts=`) | 132 collected → **131 passed, 1 skipped, 0 failed** (skip = opt-in live Gemini smoke test, needs `GOOGLE_API_KEY` + `MEETMIND_RUN_LIVE_TESTS=1`) |
+| Statement coverage (8 core modules) | **89%** (2075 statements, 235 missed): `rag` 91%, `database` 94%, `evaluate` 90%, `insights` 95%, `llm` 90%, `mcp_client` 72%, `config` 76%, `utils` 89% |
+| Clean-venv install (7 pinned requirements) | Installed cleanly, `pip check` clean, 65-test subset passed |
+| Fresh-checkout CI simulation (offline, `MCP_MODE=mock`) | `evaluate.py` 58/58; `pytest tests/test_app.py` 11/11 |
+
+### Evaluation (offline, fresh run — separate from live Gemini)
+
+- **58/58** passed: dev 29/29, heldout 29/29, **original-24 subset 24/24** (historical: v1 13/24, session-start v2 20/24).
+- Eligible-only primary metrics: retrieval hit 49/49, strict citation validity 49/49, correctness 49/49, abstention 9/9, incorrect refusal 0/49, timestamp 2/2, speaker 8/8 (original subset timestamp/speaker N/D with 0 eligible cases).
+- Secondary metrics (disclosed, not hidden): Recall@K 0.990, MRR 0.687, meeting-level citation precision 0.411, citation coverage 0.990, evidence support 0.907; avg 27.2 ms / p95 48.6 ms (committed snapshot). A fresh end-of-cycle re-run (temp DB/Chroma, temp `--out`) again gave 58/58 with zero non-timing per-case differences and 20.9 ms avg / 35.4 ms p95 — latency varies with load, accuracy metrics did not; the snapshot was verified unchanged.
+- `provider="local-extractive"`, `gemini_client_configured=false`, embedding provider `local` / `local-hash-384`; `generation_modes = {gemini: 0, extractive: 49, abstain: 5, guardrail: 4, error: 0}`; `gemini_verified_answers = 0`; `llm_stats` all zero.
+- **13 baseline positions fixed generically, zero rubric edits:** all 13 positions (11 failures 4, 7, 8, 16, 30, 34, 39, 42, 47, 48, 56 + 2 false refusals 18, 46) pass under the strict evaluator; `git diff HEAD -- data/evaluation_questions.json data/evaluation_questions_v2.json` is empty. Position 16 is a segment ("Multi-factor…") plus linked decision record ("MFA…"), not a synonym bridge.
+
+### Live Gemini — externally blocked locally (no live numbers claimed)
+
+- No local `GOOGLE_API_KEY` was present in this cycle (presence checked as a boolean only; value never printed or logged). Remote Secrets were not touched. The full live 58-case Gemini evaluation was therefore **not run**.
+- Gemini code paths are verified **with mocks only**: 12 contract tests in `tests/test_gemini_contract.py` using `FakeGeminiClient` (zero network): embeddings provider/model/dim, whole-batch local fallback on failed/partial batches, JSON-mode request config, 429-only retry, non-429 immediate `None`, blocked/empty `.text`, `_parse_gemini_json` answer-field check, citation retry, provider labelling, signature rebuild, dimension guards. The opt-in live smoke test is skipped.
+- Historical v1 cloud `Mode: gemini` observation belongs to the `43f6c75` era and does not verify this final code.
+
+### Citation robustness, public demo, session isolation, screens
+
+- `tests/test_citation_robustness.py`: 11 scenario tests → **163/163** ledger checks (`data/citation_test_results.json`): speaker 18/18, timestamp 16/16, valid-citation acceptance 43/43, invalid-citation rejection 73/73, segment integrity 13/13; deterministic re-runs byte-identical.
+- `tests/test_public_demo_security.py` (7 tests): `REAL_KEPT`→`MOCK_MCP` coercion, `MCPError` guards, synthetic-only reconciliation/reads, private-source exclusion, disabled admin actions. Real-browser `PUBLIC_DEMO=true` run (bogus `KEPT_MCP_URL`, port 8518) auto-synced 16 synthetic meetings via stdio mock, showed buttons `disabled: true`, the committed 58/58 snapshot, and a cited chat answer. Session isolation (`owns_conversation`, session-filtered list/messages, `add_message` `PermissionError`) verified; documented as demo isolation, not authentication.
+- 7 screens verified: 19 AppTest tests; real Chromium desktop (all 7 screens, 0 console errors, did not click Run evaluation); headless Edge CDP 390×844 mobile (no horizontal overflow; DOM geometry only); the real-browser public-demo run above. Earlier real-browser evidence is preserved and no unperformed browser run is claimed.
+- Real MCP: stdio client discovers 4 tools (`list_meetings`, `get_meeting`, `get_transcript`, `search_meetings`), fetches 16 meetings with transcripts/segments. Mock MCP integration verified through actual MCP communication. Real Kept integration implemented but pending official access and end-to-end verification.
+
+### Corrections to the historical action list above
+
+- Step 2's "Meetings → Rebuild index once" is **obsolete** for the public demo: with `PUBLIC_DEMO=true` the Rebuild button is intentionally disabled. Correct flow: set Secrets `MCP_MODE = "mock"`, `PUBLIC_DEMO = true`, `GEMINI_MODEL = "gemini-3.5-flash-lite"`, `GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"` while **preserving the existing `GOOGLE_API_KEY`** → Save → wait ~1 min → **Reboot app**; the next visit auto-runs `ensure_synced` (16 synthetic meetings via stdio mock) and `ensure_indexed` (fresh compatible index).
+- Step 1 (`git push origin main`) requires the maintainer's explicit approval; the final code currently exists only as a **local commit on `main`**.
+- Step 3 (optional live eval): use a local key with `python evaluate.py`, which writes gitignored `data/evaluation_results_live.json`; report separately from offline numbers.
+
+### Remaining issues and honest score: **8.5 / 10**
+
+Deductions from 10: (1) no local full live 58-case Gemini run this cycle — Gemini verified by contract mocks only; (2) Real Kept integration unverified (external dependency); (3) `session_id` is browser-session isolation, not authentication; (4) single-instance SQLite + embedded Chroma, ephemeral storage on Community Cloud; (5) offline extractive answers are verbatim quoted moments with inclusive context (MRR 0.687, meeting-level citation precision 0.411); (6) small timestamp/speaker denominators (2 and 8 eligible cases); (7) minor UX leftovers (page titles not renamed, `use_container_width` deprecation warnings); (8) final commit not pushed/deployed and target Secrets not yet applied.
+
+**Verdict:** ready for maintainer review and a local demo now; public deployment and live-Gemini/Real-Kept claims remain gated on explicit approval, a local key, and official Kept access.

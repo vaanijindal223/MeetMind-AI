@@ -48,8 +48,12 @@ def _topic_words(text: str) -> set:
     from rag import _content_words
     return _content_words(text)
 
+def _syn() -> bool:
+    from config import is_public_demo
+    return is_public_demo()
+
 def build_decision_tracker(db) -> list[dict]:
-    rows = db.list_decisions()
+    rows = db.list_decisions(synthetic_only=_syn())
     for r in rows:
         tw = _topic_words(r.get("text", ""))
         prev = [x for x in rows if x["date"] < r["date"] and len(tw & _topic_words(x.get("text", ""))) >= 2]
@@ -58,10 +62,10 @@ def build_decision_tracker(db) -> list[dict]:
     return rows
 
 def build_action_items(db) -> list[dict]:
-    return db.list_action_items()
+    return db.list_action_items(synthetic_only=_syn())
 
 def build_risks(db) -> list[dict]:
-    return db.list_risks()
+    return db.list_risks(synthetic_only=_syn())
 
 def detect_conflicts(db) -> list[dict]:
     """Pairs of decisions on the same topic (shared content words) whose status
@@ -100,7 +104,7 @@ def detect_conflicts(db) -> list[dict]:
     return out
 
 def meeting_metrics(db) -> dict:
-    meetings = db.list_meetings()
+    meetings = db.list_meetings(synthetic_only=_syn())
     by_month: dict[str, int] = {}
     for m in meetings:
         key = (m.get("date") or "unknown")[:7]
@@ -108,9 +112,9 @@ def meeting_metrics(db) -> dict:
     return {
         "total_meetings": len(meetings),
         "indexed_meetings": sum(1 for m in meetings if m.get("indexing_status") == "indexed"),
-        "decisions": len(db.list_decisions()),
-        "action_items": len(db.list_action_items()),
-        "risks": len(db.list_risks()),
+        "decisions": len(db.list_decisions(synthetic_only=_syn())),
+        "action_items": len(db.list_action_items(synthetic_only=_syn())),
+        "risks": len(db.list_risks(synthetic_only=_syn())),
         "meetings_by_month": dict(sorted(by_month.items())),
     }
 

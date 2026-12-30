@@ -2,18 +2,19 @@
 import streamlit as st
 st.set_page_config(page_title="MeetMind AI — Meetings", layout="wide")
 
-from config import CONFIG
+from config import CONFIG, get_config, is_public_demo
 from database import Database
 from mcp_client import MeetingClient
 from rag import index_meetings, get_store
 
+CONFIG.update(get_config())
 db = Database(CONFIG["database_path"]); store = get_store(); client = MeetingClient()
 status = client.status(db)
-public_demo = CONFIG.get("public_demo", False)
+public_demo = is_public_demo()
 
 st.title("Meetings")
 c1, c2, c3, c4 = st.columns(4)
-meetings_all = db.list_meetings()
+meetings_all = db.list_meetings(synthetic_only=public_demo)
 c1.metric("Meetings in database", len(meetings_all))
 c2.metric("Indexed", sum(1 for m in meetings_all if m.get("indexing_status") == "indexed"))
 c3.metric("Failed indexing", sum(1 for m in meetings_all if m.get("indexing_status") == "failed"))
@@ -40,8 +41,10 @@ if b1.button("Synchronize meetings", use_container_width=True, disabled=public_d
 if b2.button("Rebuild index", use_container_width=True, disabled=public_demo):
     with st.spinner("Rebuilding embeddings..."):
         try:
-            stats = index_meetings(db.list_meetings(), store=store)
-            for m in db.list_meetings():
+            db.backfill_structured_from_segments()  # offline-only, pre-v2 DBs with globally empty structured tables
+            vis = db.list_meetings(synthetic_only=public_demo)
+            stats = index_meetings(vis, store=store)
+            for m in vis:
                 db.set_indexing_status(m["meeting_id"], "indexed")
             st.success(f"Rebuilt: {stats['chunks']} chunks from {stats['meetings']} meetings ({stats['provider']} embeddings).")
         except Exception as e:
@@ -53,7 +56,7 @@ p_filter = st.selectbox("Participant filter", ["All"] + participants)
 filtered = meetings_all
 if q:
     ql = q.lower()
-    filtered = [m for m in filtered if ql in m["title"].lower() or ql in (m.get("transcript") or "").lower() or ql in (m.get("summary") or "")]
+    filtered = [m for m in filtered if ql in m["title"].lower() or ql in (m.get("transcript") or "").lower() or ql in (m.get("summary") or "").lower()]
 if p_filter != "All":
     filtered = [m for m in filtered if p_filter in (m.get("participants") or [])]
 

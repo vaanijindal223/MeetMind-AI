@@ -22,7 +22,7 @@ and a candidate is only accepted if its response parses into valid meetings.
 from __future__ import annotations
 import asyncio, json, logging, sys
 from pathlib import Path
-from config import CONFIG, BASE_DIR
+from config import CONFIG, BASE_DIR, is_public_demo
 from utils import normalize_meeting
 
 log = logging.getLogger("meetmind.mcp")
@@ -44,6 +44,11 @@ def _timeout() -> float:
 class MeetingClient:
     def __init__(self, mode: str | None = None):
         self.mode = canonical_mode(mode or CONFIG.get("mcp_mode", "mock"))
+        if self.mode == "REAL_KEPT" and is_public_demo():
+            # Public demo is restricted to synthetic data: a public visitor must
+            # never be able to connect to a configured real Kept server.
+            log.warning("PUBLIC_DEMO enabled: REAL_KEPT disallowed, using synthetic MOCK_MCP instead")
+            self.mode = "MOCK_MCP"
         self._json_cache = None
         self.discovered_tools: list[dict] = []
 
@@ -66,6 +71,8 @@ class MeetingClient:
                                            cwd=str(BASE_DIR))
             return stdio_client(params)
         if self.mode == "REAL_KEPT":
+            if is_public_demo():
+                raise MCPError("REAL_KEPT connections are disabled in PUBLIC_DEMO mode")
             url = CONFIG.get("kept_mcp_url", "")
             if not url:
                 raise MCPError("MCP_MODE=real but KEPT_MCP_URL is not set. "
@@ -213,6 +220,8 @@ class MeetingClient:
     def discover_tools(self) -> list[dict]:
         if self.mode == "LOCAL_JSON":
             return []
+        if is_public_demo() and self.mode == "REAL_KEPT":
+            raise MCPError("REAL_KEPT discovery is disabled in PUBLIC_DEMO mode")
         return asyncio.run(self._discover_only())
 
     def status(self, db=None) -> dict:
@@ -226,7 +235,7 @@ class MeetingClient:
             return base
         if self.mode == "MOCK_MCP":
             server_ok = (BASE_DIR / "mock_mcp_server.py").exists()
-            n = db.meeting_count() if db else 0
+            n = db.meeting_count(synthetic_only=is_public_demo()) if db else 0
             base.update(connected=server_ok, label="Mock MCP server (stdio, synthetic data)",
                         available_meetings=n or len(self._load_json()) if server_ok else 0)
             return base
@@ -256,6 +265,8 @@ class MeetingClient:
         """Fetch -> validate -> upsert (pending) -> index changed (indexed/failed)
         -> reconcile deletions for full-snapshot modes -> log sync."""
         import rag as rag_mod
+        if is_public_demo() and self.mode == "REAL_KEPT":
+            raise MCPError("REAL_KEPT synchronization is disabled in PUBLIC_DEMO mode")
         fetched_all = self.list_meetings()
         failed = 0
         from insights import enrich_meeting

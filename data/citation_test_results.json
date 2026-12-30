@@ -1,0 +1,333 @@
+{
+  "generated_by": "pytest tests/test_citation_robustness.py",
+  "mode": "deterministic local citation checks (no Gemini/network calls)",
+  "context_cross_check": "validate_citations(..., context=ctx) cross-checks caller sources against ground-truth chunks",
+  "metrics": {
+    "speaker_accuracy": {
+      "numerator": 18,
+      "denominator": 18,
+      "accuracy": 1.0,
+      "percent": 100.0
+    },
+    "timestamp_accuracy": {
+      "numerator": 16,
+      "denominator": 16,
+      "accuracy": 1.0,
+      "percent": 100.0
+    },
+    "valid_citation_acceptance": {
+      "numerator": 43,
+      "denominator": 43,
+      "accuracy": 1.0,
+      "percent": 100.0
+    },
+    "invalid_citation_rejection": {
+      "numerator": 73,
+      "denominator": 73,
+      "accuracy": 1.0,
+      "percent": 100.0
+    },
+    "segment_integrity": {
+      "numerator": 13,
+      "denominator": 13,
+      "accuracy": 1.0,
+      "percent": 100.0
+    }
+  },
+  "total_checks": 163,
+  "total_passed": 163,
+  "scenarios": {
+    "correct_meeting_wrong_statement": {
+      "speaker_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 6,
+        "denominator": 6,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 8,
+        "denominator": 8,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "correct_statement_wrong_timestamp": {
+      "speaker_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 4,
+        "denominator": 4,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 8,
+        "denominator": 8,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "fabricated_evidence": {
+      "speaker_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 6,
+        "denominator": 6,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 8,
+        "denominator": 8,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "incorrect_ids": {
+      "speaker_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 3,
+        "denominator": 3,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 15,
+        "denominator": 15,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "long_segments": {
+      "speaker_accuracy": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "segment_integrity": {
+        "numerator": 13,
+        "denominator": 13,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "missing_speakers": {
+      "speaker_accuracy": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 4,
+        "denominator": 4,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "missing_timestamps": {
+      "speaker_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 4,
+        "denominator": 4,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "multiple_meetings": {
+      "speaker_accuracy": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 6,
+        "denominator": 6,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 8,
+        "denominator": 8,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "multiple_speakers": {
+      "speaker_accuracy": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 1,
+        "denominator": 1,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 3,
+        "denominator": 3,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 4,
+        "denominator": 4,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "multiple_timestamps_in_chunk": {
+      "speaker_accuracy": {
+        "numerator": 3,
+        "denominator": 3,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 3,
+        "denominator": 3,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 6,
+        "denominator": 6,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 8,
+        "denominator": 8,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    },
+    "similar_speaker_names": {
+      "speaker_accuracy": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "timestamp_accuracy": {
+        "numerator": 2,
+        "denominator": 2,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "valid_citation_acceptance": {
+        "numerator": 4,
+        "denominator": 4,
+        "accuracy": 1.0,
+        "percent": 100.0
+      },
+      "invalid_citation_rejection": {
+        "numerator": 4,
+        "denominator": 4,
+        "accuracy": 1.0,
+        "percent": 100.0
+      }
+    }
+  }
+}

@@ -8,6 +8,6 @@ __pycache__/
 *.db
 *.sqlite
 data/chroma/
-data/evaluation_results.json
+data/evaluation_results_live.json
 .streamlit/secrets.toml
 *.log

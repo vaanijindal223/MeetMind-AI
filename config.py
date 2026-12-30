@@ -55,6 +55,13 @@ def get_config() -> dict:
 
 CONFIG = get_config()
 
+def is_public_demo() -> bool:
+    """Live public-demo flag (checks CONFIG dict mutations AND current env so
+    Streamlit reruns and tests observe changes immediately)."""
+    if CONFIG.get("public_demo"):
+        return True
+    return os.getenv("PUBLIC_DEMO", "").strip().lower() in ("1", "true", "yes")
+
 def has_gemini_key() -> bool:
     return bool(CONFIG.get("google_api_key"))
 

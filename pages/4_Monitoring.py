@@ -2,7 +2,9 @@
 import streamlit as st
 st.set_page_config(page_title="MeetMind AI — Monitoring", layout="wide")
 
-from config import CONFIG
+from config import CONFIG, get_config, is_public_demo
+
+CONFIG.update(get_config())
 from database import Database
 from rag import get_store
 from llm import is_live
@@ -23,7 +25,8 @@ else:
     times = sorted(r["response_ms"] or 0 for r in logs)
     retr = sorted(r["retrieval_ms"] or 0 for r in logs)
     def pct(vals, p=95):
-        return vals[min(len(vals) - 1, int(p / 100 * len(vals)))] if vals else 0
+        import math as _math
+        return vals[min(len(vals) - 1, max(0, _math.ceil(p / 100 * len(vals)) - 1))] if vals else 0
     c = st.columns(6)
     c[0].metric("Total questions", total)
     c[1].metric("Answered", answered)
@@ -57,7 +60,7 @@ if logs:
 last = db.last_sync()
 if last and last.get("status") == "failed":
     alerts.append(f"Last MCP synchronization failed ({last['created_at']}). Check the Connection page.")
-if store.count() == 0 and db.meeting_count() > 0:
+if store.count() == 0 and db.meeting_count(synthetic_only=is_public_demo()) > 0:
     alerts.append("Vector index is empty but meetings exist — rebuild the index from the Meetings page.")
 if alerts:
     for a in alerts: st.warning(a)
@@ -65,9 +68,10 @@ else:
     st.success("No active alerts.")
 
 st.subheader("Providers & storage")
-st.write(f"- Embedding/generation provider: {'Gemini' if is_live() else 'Local extractive'}")
+st.write(f"- Generation LLM: {'Gemini client configured (per-answer fallbacks labelled extractive)' if is_live() else 'Local extractive (no Gemini client)'}")
+st.write(f"- Index embedding provider: {(store.signature or {}).get('provider', 'none (index not built)')}")
 st.write(f"- Vector store: {store.mode} ({store.count()} chunks) · signature: {store.signature or 'none'}")
-st.write(f"- Public demo mode: {CONFIG.get('public_demo', False)}")
+st.write(f"- Public demo mode: {is_public_demo()}")
 st.subheader("Synchronization history")
 if last:
     st.caption(f"Last: {last['created_at']} · {last['mode']} · {last['status']} · fetched {last['fetched']} · indexed {last['indexed']} · failed {last['failed']}")

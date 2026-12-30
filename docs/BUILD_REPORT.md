@@ -1,5 +1,8 @@
 # MeetMind AI — Build Report
 
+> **HISTORICAL DOCUMENT — v1 build records (§1–13), kept for project history only.**
+> Sections 1–13 below describe the original v1 build (20 tests, 4 pages, 13/24 offline evaluation, and the historical Streamlit Cloud live check at commit `43f6c75`). They are **not** the current state of the project and must not be quoted as current metrics. For the verified final state see `docs/FINAL_BUILD_REPORT.md`, `docs/TESTING_REPORT.md`, `docs/EVALUATION_REPORT.md`, `docs/CTO_AUDIT.md`, and §14 below. `docs/Interview_Theory.docx` is likewise an untouched historical export.
+
 ## 1. Implementation status
 
 **Complete and verified locally in mock/offline mode.** The full project was built in `MeetMind-AI/` (the workspace root contained an unrelated existing project, which was left untouched). Real Kept MCP and live-Gemini paths are implemented but **unverified** — no Kept endpoint/credentials and no `GOOGLE_API_KEY` were available in this environment (see §9).
@@ -122,15 +125,50 @@ python evaluate.py            # optional: evaluation
 2. **Real Kept MCP:** obtain official endpoint/transport/auth from Kept docs, set `MCP_MODE=real` + `KEPT_MCP_URL/KEPT_MCP_TRANSPORT/KEPT_MCP_TOKEN`, then run a sync from the Meetings page to verify.
 3. **Deployment:** push to GitHub and deploy on Streamlit Community Cloud with secrets set; use synthetic data only on the public instance (SQLite/ChromaDB are ephemeral there).
 
-## 14. Senior-review addendum (2026-12-30, v2 — local, not yet pushed)
+## 14. Final verification addendum (2026-12-30 — current state; supersedes §1–13)
 
-An independent senior review cycle improved the project in place: real MCP
-communication in mock mode (3 explicit modes), moment-level strict citations,
-cosine-correct hybrid retrieval, dynamic DB-only insights, v2 schema +
-migrations + session isolation, corrected 58-case evaluation (original subset
-13/24 → 20/24; retrieval hit 1.000), monitoring page, 70 tests (82% core
-coverage), CI + Dockerfile. Per instructions, **nothing was pushed or deployed
-in this cycle** — the live site still runs v1 until the maintainer authorizes
-a push. Full details: `docs/FINAL_BUILD_REPORT.md` (compliance matrix +
-per-question disposition), `docs/EVALUATION_REPORT.md`, `docs/TESTING_REPORT.md`,
-`docs/AI_USAGE_AND_MISTAKES.md`.
+The project has since gone through a senior-review cycle (real MCP over stdio
+in mock mode with three explicit data modes, moment-level strict citations,
+cosine-correct hybrid retrieval, dynamic DB-only insights, v2 schema with
+migrations and session ownership, monitoring and connection pages, CI +
+Dockerfile) and then a final hardening/verification cycle. Current measured
+state — all local, offline unless labelled otherwise:
+
+- **Tests:** 132 collected → **131 passed, 1 skipped, 0 failed** (skip = opt-in
+  live Gemini smoke test). 17 test files: unit, real stdio MCP integration,
+  12 mocked Gemini contract tests, 11 citation-robustness scenarios, 7
+  public-demo security tests, session isolation, foreign-dataset
+  generalization, 19 AppTest UI tests across all 7 screens.
+- **Coverage:** **89%** statement coverage over the 8 core modules (`rag`,
+  `database`, `mcp_client`, `insights`, `utils`, `llm`, `evaluate`, `config`;
+  2075 statements, 235 missed).
+- **Offline evaluation (58-case v2 dataset, `provider="local-extractive"`):**
+  **58/58** passed (dev 29/29, heldout 29/29); retrieval 49/49, strict citation
+  validity 49/49, correctness 49/49, abstention 9/9, incorrect refusal 0/49,
+  timestamp 2/2, speaker 8/8; Recall@K 0.990, MRR 0.687, citation precision
+  0.411, evidence support 0.907. **Original-24 subset: 24/24** (v1 13/24;
+  session-start v2 20/24). The 13 session-start v2 failing positions (11
+  failures + 2 false refusals) were fixed with generic mechanisms and **zero
+  rubric edits**; both rubric JSON files have zero diff vs `git HEAD`.
+- **Citation robustness ledger:** **163/163** (`data/citation_test_results.json`).
+- **Live Gemini:** **not run** in the final cycle — no local `GOOGLE_API_KEY`
+  was available; Gemini paths are verified by 12 mocked contract tests only,
+  and no live numbers are claimed. The earlier cloud `Mode: gemini` check
+  belongs to the historical `43f6c75` v1 era, not this final code.
+- **MCP:** mock path verified over real stdio MCP (4 tools, 16 synthetic
+  meetings). Mock MCP integration verified through actual MCP communication.
+  Real Kept integration implemented but pending official access and
+  end-to-end verification.
+- **UI / public demo:** 7 screens verified via AppTest, real Chromium desktop,
+  headless Edge mobile viewport (390×844, DOM geometry), and a real-browser
+  `PUBLIC_DEMO=true` run showing disabled admin actions and the committed
+  snapshot.
+- **Git / deployment:** all changes are staged for a **local commit on `main`
+  only** — **not pushed, not deployed**, and production Secrets were **not
+  modified**. The public site still serves historical v1 code; target Secrets
+  (`MCP_MODE="mock"`, `PUBLIC_DEMO=true`, preserving the existing
+  `GOOGLE_API_KEY`) and Reboot require the maintainer's explicit approval.
+
+Full current evidence: `docs/FINAL_BUILD_REPORT.md`, `docs/TESTING_REPORT.md`,
+`docs/EVALUATION_REPORT.md`, `docs/CTO_AUDIT.md` (addendum),
+`docs/AI_USAGE_AND_MISTAKES.md`, `docs/COMPLETE_PROJECT_STUDY_GUIDE.md`.

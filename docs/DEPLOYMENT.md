@@ -1,75 +1,124 @@
-# Deployment
+# Deployment Guide — MeetMind AI (final verified revision, 2026-12-30)
 
-## Environments
+> **Current state:** the final hardened code exists in a **local commit on `main`** only. Nothing was pushed, deployed, or changed in production Secrets in this cycle. The public URL `https://meetmind-ai-app.streamlit.app/` still serves historical v1 cloud code until the maintainer explicitly approves a push and applies the Secrets below.
 
-| | Local development | Streamlit Community Cloud (public demo) |
+---
+
+## 1. Environments at a glance
+
+| | Local development | Streamlit Community Cloud (public demo, target config) |
 |---|---|---|
-| Start | `streamlit run app.py` | GitHub `vaanijindal223/MeetMind-AI` → share.streamlit.io (already deployed: https://meetmind-ai-app.streamlit.app/) |
-| Secrets | `.env` (copy `.env.example`) | App **Settings → Secrets** (TOML) |
-| `PUBLIC_DEMO` | `false` (sync/rebuild/eval enabled) | `true` — admin actions disabled, synthetic data only |
-| Storage | `data/meetmind.db`, `data/chroma/` persist | Ephemeral — resets on reboot/redeploy; app auto-syncs mock dataset on empty DB |
+| Start | `python -m streamlit run app.py` → `http://localhost:8501` | GitHub `vaanijindal223/MeetMind-AI` → share.streamlit.io (main file `app.py`) |
+| Secrets / config | `.env` (copy `.env.example`) | App **Settings → Secrets** (TOML) |
+| `PUBLIC_DEMO` | `false` — sync, rebuild, evaluation run, discovery enabled | `true` — admin actions disabled, synthetic data only |
+| Data source | `MCP_MODE=mock` (real stdio MCP to `mock_mcp_server.py`) | `MCP_MODE="mock"` (same stdio mock; a cloud instance cannot reach a local MCP server) |
+| Storage | `data/meetmind.db` + `data/chroma/` persist across restarts | **Ephemeral** — reset on reboot/redeploy; `ensure_synced` + `ensure_indexed` rebuild automatically on the next visit |
+| Gemini | Optional; `GOOGLE_API_KEY` in `.env` (never committed) | Existing `GOOGLE_API_KEY` secret **preserved**; answers fall back to labelled `extractive` whenever Gemini is missing/fails/does not validate |
 
-Streamlit Secrets example (never commit real values):
+---
+
+## 2. Target Streamlit Secrets (apply only with maintainer approval)
 
 ```toml
-GOOGLE_API_KEY = "..."
+# Preserve the EXISTING GOOGLE_API_KEY line/value exactly as it already is.
+# Do NOT overwrite, regenerate, rotate, or print its value.
 MCP_MODE = "mock"
+PUBLIC_DEMO = true
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
-PUBLIC_DEMO = true
 ```
 
-After saving secrets: **wait ~1 minute → Reboot app → Meetings page → Rebuild
-index** (only needed when the embedding provider/model changes).
+Exact sequence after an approved push:
 
-## Verified live state (2026-12-30)
+1. **`git push origin main`** (only after explicit approval). Streamlit Cloud redeploys automatically.
+2. Open **Manage app → Settings → Secrets**. Add/update only the four keys above; **leave the existing `GOOGLE_API_KEY = "..."` line untouched** (the key value is never printed in logs, UI, or docs).
+3. **Save → wait ~1 minute → Reboot app.**
+4. Reboot wipes the ephemeral SQLite/Chroma storage. On the next page load the app runs `ensure_synced(...)` (real stdio MOCK_MCP → 16 synthetic meetings) and `ensure_indexed(...)` (builds a fresh compatible Chroma index). No manual action is needed.
+5. **Do not tell anyone to click “Rebuild index”** while `PUBLIC_DEMO=true`: the Meetings page Rebuild and Synchronize buttons, the Evaluation **Run evaluation** button, and the Connection **Discover tools now** button are all intentionally disabled in public demo mode. (The Rebuild button is only for `PUBLIC_DEMO=false` local/admin use; the Monitoring empty-index alert text still mentions the Meetings page because it is shared code.)
+6. Verify on the live URL:
+   - Sidebar: `Indexed meetings` 16; `Data source: **MOCK_MCP** — ...`; `Generation LLM: Gemini configured (per-answer Mode caption shows gemini vs extractive fallback)` if the key is active; `Public demo mode: synthetic data only; admin sync/eval actions disabled.`
+   - Ask a suggested question (e.g. the final deployment deadline). The caption under the answer shows `Mode: gemini · … ms · retrieval retry: …` **only** when a validated Gemini answer was returned; `Mode: extractive` means the labelled offline fallback answered. Never claim live Gemini from the sidebar alone — the per-answer caption is authoritative.
+   - Evaluation page shows the committed offline snapshot (`58/58`, `Effective provider: local-extractive`, `Verified Gemini answers: 0`) with **Run evaluation** disabled.
+   - Connection page shows `Kept MCP URL configured: False · Transport: ...`, `Public demo mode: True`, and the 4 tools discovered from the local mock server.
+7. Optional live evaluation with a **local** key and quota (separate from offline numbers): `python evaluate.py` writes gitignored `data/evaluation_results_live.json`; report it separately. Remote secrets remain untouched.
 
-- Cloud build: repo cloned, dependencies installed, ChromaDB cosine collection
-  persisted, 16 meetings auto-synced/indexed.
-- Gemini embeddings: `batchEmbedContents 200 OK`.
-- Gemini generation: `gemini-2.5-flash` returned **404 (retired for new users)**;
-  default changed to `gemini-3.5-flash-lite` (commit `43f6c75`) and the live app
-  then answered in **Mode: gemini** with citations.
-- Health check: `GET https://meetmind-ai-app.streamlit.app/` → HTTP 200.
+---
 
-## Install / run / test (exact commands)
+## 3. Historical live state (v1 cloud verification, `43f6c75` era — NOT this final code)
+
+Recorded earlier and kept for context only; it does **not** verify the current working tree:
+
+- Cloud build cloned the repo and installed dependencies (Python 3.14 environment on Streamlit Cloud; ChromaDB persistence not guaranteed there).
+- Auto-sync fetched 16 mock meetings and indexed 16 chunks; `gemini-embedding-001:batchEmbedContents 200 OK` was observed in cloud logs.
+- Generation initially returned 404 because `gemini-2.5-flash` was retired for new users; the default was changed to `gemini-3.5-flash-lite` (historical commit `43f6c75`), after which the v1 app answered in **Mode: gemini** with citations.
+- `GET https://meetmind-ai-app.streamlit.app/` returned HTTP 200.
+
+The v1 code had 4 pages, 24 questions, 13/24 offline, and lacked the `PUBLIC_DEMO` lockdowns, session ownership, moment-citation validation and v2 schema described in this repository. Do not cite those cloud observations as verification of the final build.
+
+---
+
+## 4. Local install, run, test, evaluate (exact commands)
+
+```powershell
+# from MeetMind-AI\   (Windows PowerShell)
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+copy .env.example .env                 # optional: set GOOGLE_API_KEY, keep MCP_MODE=mock, PUBLIC_DEMO=false
+.\.venv\Scripts\python.exe -m streamlit run app.py     # http://localhost:8501
+```
 
 ```bash
-python -m venv .venv
-# Windows: .\.venv\Scripts\activate   | macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-streamlit run app.py                    # http://localhost:8501
-python -m pytest tests -v
-python -m pytest tests --cov=rag --cov=database --cov=mcp_client --cov=insights --cov=utils --cov=llm --cov=evaluate --cov-report=term-missing
-python evaluate.py                      # offline deterministic metrics (v2 dataset)
-python evaluate.py --split heldout      # held-out split only
-python mock_mcp_server.py               # optional: standalone mock MCP server (stdio)
+# tests (Linux/macOS or CI)
+python -m pytest tests -v              # 132 collected → 131 passed, 1 skipped (opt-in live smoke)
+python -m pytest tests --cov=rag --cov=database --cov=mcp_client --cov=insights --cov=utils --cov=llm --cov=evaluate --cov=config --cov-report=term-missing
 ```
 
-Docker (optional, reproducible local container):
+Windows notes for this sandbox: run tests synchronously with `-o addopts=` (a parent directory `pyproject.toml` adds `-q`), launch Streamlit via `python -m streamlit run app.py` (the `.exe` shim can be blocked by Application Control), and expect a coverage warning that the pure-Python tracer is used.
+
+**Fresh-install verification (this cycle):** a clean virtual environment created from `requirements.txt` (7 pins: `streamlit==1.69.0`, `google-genai==3.12.0`, `chromadb==1.5.9`, `mcp==2.4.1`, `python-dotenv==1.2.5`, `pytest==9.2.0`, `pytest-cov==7.1.0`) installed cleanly, `pip check` reported no broken requirements, and a 65-test subset passed.
+
+**Fresh-checkout CI simulation (this cycle):** from a clean copy with `MCP_MODE=mock`, no API key, and temporary DB/Chroma paths, `evaluate.py` produced 58/58 offline and `pytest tests/test_app.py` passed 11/11 — matching what `.github/workflows/tests.yml` runs (Ubuntu, Python 3.11, `MCP_MODE: mock`, `python -m pytest tests -v`, `python evaluate.py`). The first real remote CI run happens after the approved push.
+
+### Evaluation snapshots and overwrite caution
+
+- `python evaluate.py` (all offline): rewrites `data/evaluation_results.json` with the same deterministic 58/58 snapshot (committed).
+- To inspect a fresh run **without overwriting the committed snapshot**, pass `--out`, e.g. `python evaluate.py --out $env:TEMP\final_offline_eval.json` (and optionally point `DATABASE_PATH` / `CHROMA_PATH` at a temp directory so the repo database/vector store are not touched).
+- Any run that actually verifies Gemini answers writes gitignored `data/evaluation_results_live.json` instead of the offline snapshot.
+- **Never click “Run evaluation”** in a local `PUBLIC_DEMO=false` session unless you intend to overwrite `data/evaluation_results.json` — the button passes the committed snapshot path explicitly. In `PUBLIC_DEMO=true` it is disabled.
+- `pytest tests/test_citation_robustness.py` rewrites `data/citation_test_results.json` deterministically (byte-identical when timestamps are absent).
+
+---
+
+## 5. Docker (optional local container)
+
+`Dockerfile` facts (verified against the file):
+
+- `FROM python:3.11-slim`; `WORKDIR /app`; installs `requirements.txt` with `--no-cache-dir`; `COPY . .`.
+- `EXPOSE 8501`.
+- `HEALTHCHECK CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8501/healthz')" || exit 1`.
+- `CMD ["streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]`.
 
 ```bash
 docker build -t meetmind-ai .
 docker run -p 8501:8501 --env-file .env meetmind-ai
 ```
 
-## Rollback
+Streamlit Community Cloud **ignores** the Dockerfile (it runs `app.py` directly); the Dockerfile is for reproducible local/container runs. `GET /healthz` returned 200 on a local boot.
 
-1. GitHub → revert/previous commit (`git revert <sha>` or reset branch to a known-good SHA and force-push **only** with maintainer approval).
-2. Streamlit Cloud auto-redeploys `main`. If the previous commit is bad too, disable the app in share.streamlit.io settings while fixing.
-3. Data: delete `data/meetmind.db` + `data/chroma/` locally (or reboot the cloud app) to force a clean re-sync/re-index — conversations are lost on cloud reboot by design.
+---
 
-## CI
+## 6. Rollback
 
-`.github/workflows/tests.yml`: installs pinned deps, runs pytest (offline, no
-key) and the evaluator on every push/PR.
+1. Identify the last good commit (`git log --oneline`). Prefer `git revert <bad-sha>` on `main` and push normally after approval; a hard reset + force-push is destructive and must only be done with explicit maintainer approval.
+2. Streamlit Cloud redeploys `main` automatically. If the previous commit is also bad, disable the app in share.streamlit.io settings while fixing.
+3. Data: delete `data/meetmind.db` + `data/chroma/` locally (or reboot the cloud app) to force a clean re-sync/re-index. Cloud conversations and logs are lost on reboot/redeploy by design (ephemeral storage).
 
-## Known deployment limitations
+---
 
-- Public deployment is synthetic-data only (no authentication). Do not point a
-  public instance at real meeting data.
-- SQLite/ChromaDB on Community Cloud are ephemeral and single-instance.
-- A locally-running MCP server is unreachable from the cloud; REAL_KEPT needs
-  a publicly reachable Kept endpoint (pending external verification).
-- Meeting text sent to Gemini leaves the machine — only process meetings you
-  are permitted to share with Google.
+## 7. Known deployment limitations
+
+- Public deployment is synthetic-data only and has **no authentication**; session-scoped conversations are demo isolation, not login. Do not point a public instance at real meeting data.
+- SQLite + embedded ChromaDB are single-instance and ephemeral on Community Cloud; Monitoring aggregates the latest 500 query logs instance-wide.
+- A locally-running stdio MCP server is unreachable from the cloud; `PUBLIC_DEMO=true` coerces `REAL_KEPT` to `MOCK_MCP`, and REAL_KEPT needs a publicly reachable Kept endpoint plus official credentials (pending external verification).
+- Meeting text sent to Gemini leaves the machine — only process meetings you are permitted to share with Google.
+- No push, deploy, or Secrets modification is authorized without the maintainer's explicit approval.

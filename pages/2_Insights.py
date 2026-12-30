@@ -1,15 +1,16 @@
 """Insights page — 100% dynamic from SQLite records of the ACTIVE dataset.
 No sample JSON reads, no hardcoded meetings/people/dates/conflicts."""
-import csv, io
+import csv, io, json
 import streamlit as st
 st.set_page_config(page_title="MeetMind AI — Insights", layout="wide")
 
-from config import CONFIG
+from config import CONFIG, get_config
 from database import Database
 from insights import build_decision_tracker, build_action_items, build_risks, detect_conflicts, meeting_metrics, summarize_meeting
 from llm import summarize_meeting as llm_summarize, is_live
 from utils import content_hash
 
+CONFIG.update(get_config())
 db = Database(CONFIG["database_path"])
 metrics = meeting_metrics(db)
 
@@ -85,11 +86,17 @@ else:
     st.info("No topic-linked decision pairs detected in the active dataset.")
 
 st.subheader("Meeting summaries")
-meetings = db.list_meetings()
-sel = st.selectbox("Select meeting", [m["title"] for m in meetings])
-m = next(x for x in meetings if x["title"] == sel)
+from config import is_public_demo as _is_pub
+meetings = db.list_meetings(synthetic_only=_is_pub())
+if not meetings:
+    st.info("No meetings available to summarize.")
+    st.stop()
+meeting_opts = {f"{m.get('date', '')} · {m['title']} ({m['meeting_id']})": m for m in meetings}
+sel = st.selectbox("Select meeting", list(meeting_opts.keys()))
+m = meeting_opts[sel]
 if st.button("Generate summary"):
-    chash = content_hash(m.get("transcript", "") + m.get("content_hash", ""))
+    chash = content_hash(m.get("transcript", "") + m.get("content_hash", "")
+                         + json.dumps([m.get("decisions"), m.get("action_items"), m.get("risks")], sort_keys=True))
     cached = db.get_insight(chash, "summary")
     if cached:
         st.caption("Cached summary (content-hash match).")
@@ -99,6 +106,7 @@ if st.button("Generate summary"):
         if s:
             db.save_insight(chash, "summary", s); st.write(s)
         else:
+            st.caption("Gemini summary unavailable — showing stored summary instead (labelled offline fallback).")
             st.write(summarize_meeting(m, db)["discussion_points"])
     else:
         s = summarize_meeting(m, db)

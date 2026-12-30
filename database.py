@@ -187,34 +187,88 @@ class Database:
         d["risks"] = [dict(x) for x in c.execute("SELECT text,severity,owner,status,speaker,timestamp,segment_id FROM risks WHERE meeting_id=?", (d["meeting_id"],)).fetchall()]
         return d
 
-    def list_meetings(self):
+    _SYNTHETIC_SOURCES = ("mock", "mock_mcp", "local_json")
+
+    def list_meetings(self, synthetic_only: bool = False):
+        where = "WHERE source_mode IN ('mock','mock_mcp','local_json')" if synthetic_only else ""
         with self._conn() as c:
-            rows = c.execute("SELECT * FROM meetings ORDER BY date, meeting_id").fetchall()
+            rows = c.execute(f"SELECT * FROM meetings {where} ORDER BY date, meeting_id").fetchall()
             return [self._meeting_from_row(c, r) for r in rows]
+
+    def backfill_structured_from_segments(self) -> int:
+        """Offline backfill for pre-v2 rows whose structured tables are empty.
+
+        Reads ONLY this database's stored transcript_segments and runs the
+        deterministic keyword heuristic. Never contacts MCP/network, never
+        deletes or overwrites existing structured rows, and copies speaker /
+        timestamp / segment_id verbatim from the source segment (nothing
+        invented). Returns the number of rows added."""
+        from insights import heuristic_insights
+        added = 0
+        with self._conn() as c:
+            # Only backfill a genuinely pre-v2 database whose structured tables
+            # are GLOBALLY empty. Never fill per-meeting gaps on an already
+            # populated database: a meeting with decisions=[] intentionally has
+            # no confirmed decisions (heuristic guesses would fabricate them).
+            total_d = c.execute("SELECT COUNT(*) FROM decisions").fetchone()[0]
+            total_a = c.execute("SELECT COUNT(*) FROM action_items").fetchone()[0]
+            if total_d or total_a:
+                return 0
+            meetings = c.execute("SELECT meeting_id, date FROM meetings ORDER BY date, meeting_id").fetchall()
+            for m in meetings:
+                mid, mdate = m["meeting_id"], m["date"]
+                nd = c.execute("SELECT COUNT(*) FROM decisions WHERE meeting_id=?", (mid,)).fetchone()[0]
+                na = c.execute("SELECT COUNT(*) FROM action_items WHERE meeting_id=?", (mid,)).fetchone()[0]
+                if nd and na:
+                    continue
+                segs = [dict(s) for s in c.execute(
+                    "SELECT segment_id,speaker,role,timestamp,end_timestamp,text FROM transcript_segments "
+                    "WHERE meeting_id=? ORDER BY idx", (mid,)).fetchall()]
+                if not segs:
+                    continue
+                h = heuristic_insights(segs)
+                if not nd:
+                    for d in h["decisions"]:
+                        c.execute("INSERT INTO decisions(meeting_id,text,status,speaker,timestamp,segment_id,date) VALUES (?,?,?,?,?,?,?)",
+                                  (mid, d["text"], d.get("status", "Confirmed"), d.get("speaker", ""),
+                                   d.get("timestamp", ""), d.get("segment_id", ""), mdate))
+                        added += 1
+                if not na:
+                    for a in h["action_items"]:
+                        c.execute("INSERT INTO action_items(meeting_id,task,assignee,deadline,status,speaker,timestamp,segment_id) VALUES (?,?,?,?,?,?,?,?)",
+                                  (mid, a["task"], a.get("assignee", "Unknown"), a.get("deadline", ""),
+                                   a.get("status", "Unknown"), a.get("speaker", ""), a.get("timestamp", ""),
+                                   a.get("segment_id", "")))
+                        added += 1
+        return added
 
     def get_meeting(self, mid):
         with self._conn() as c:
             r = c.execute("SELECT * FROM meetings WHERE meeting_id=?", (mid,)).fetchone()
             return self._meeting_from_row(c, r) if r else None
 
-    def meeting_count(self):
+    def meeting_count(self, synthetic_only: bool = False):
+        where = "WHERE source_mode IN ('mock','mock_mcp','local_json')" if synthetic_only else ""
         with self._conn() as c:
-            return c.execute("SELECT COUNT(*) FROM meetings").fetchone()[0]
+            return c.execute(f"SELECT COUNT(*) FROM meetings {where}").fetchone()[0]
 
-    def list_decisions(self):
+    def list_decisions(self, synthetic_only: bool = False):
+        where = "WHERE m.source_mode IN ('mock','mock_mcp','local_json')" if synthetic_only else ""
         with self._conn() as c:
             return [dict(r) for r in c.execute(
-                "SELECT d.*, m.title AS meeting_title FROM decisions d JOIN meetings m ON d.meeting_id=m.meeting_id ORDER BY m.date, d.decision_id").fetchall()]
+                f"SELECT d.*, m.title AS meeting_title FROM decisions d JOIN meetings m ON d.meeting_id=m.meeting_id {where} ORDER BY m.date, d.decision_id").fetchall()]
 
-    def list_action_items(self):
+    def list_action_items(self, synthetic_only: bool = False):
+        where = "WHERE m.source_mode IN ('mock','mock_mcp','local_json')" if synthetic_only else ""
         with self._conn() as c:
             return [dict(r) for r in c.execute(
-                "SELECT a.*, m.title AS meeting_title FROM action_items a JOIN meetings m ON a.meeting_id=m.meeting_id ORDER BY m.date, a.item_id").fetchall()]
+                f"SELECT a.*, m.title AS meeting_title FROM action_items a JOIN meetings m ON a.meeting_id=m.meeting_id {where} ORDER BY m.date, a.item_id").fetchall()]
 
-    def list_risks(self):
+    def list_risks(self, synthetic_only: bool = False):
+        where = "WHERE m.source_mode IN ('mock','mock_mcp','local_json')" if synthetic_only else ""
         with self._conn() as c:
             return [dict(r) for r in c.execute(
-                "SELECT r.*, m.title AS meeting_title, m.date AS meeting_date FROM risks r JOIN meetings m ON r.meeting_id=m.meeting_id ORDER BY m.date, r.risk_id").fetchall()]
+                f"SELECT r.*, m.title AS meeting_title, m.date AS meeting_date FROM risks r JOIN meetings m ON r.meeting_id=m.meeting_id {where} ORDER BY m.date, r.risk_id").fetchall()]
 
     # ---------- conversations / messages / citations ----------
     def create_conversation(self, title="New conversation", session_id=""):
@@ -231,7 +285,15 @@ class Database:
                 rows = c.execute("SELECT * FROM conversations WHERE session_id=? ORDER BY updated_at DESC", (session_id,)).fetchall()
             return [dict(r) for r in rows]
 
-    def add_message(self, conv_id, role, content, citations=None):
+    def owns_conversation(self, conv_id, session_id: str) -> bool:
+        with self._conn() as c:
+            r = c.execute("SELECT 1 FROM conversations WHERE conversation_id=? AND session_id=?",
+                          (conv_id, session_id)).fetchone()
+            return bool(r)
+
+    def add_message(self, conv_id, role, content, citations=None, session_id: str | None = None):
+        if session_id is not None and not self.owns_conversation(conv_id, session_id):
+            raise PermissionError("Conversation does not belong to this session")
         with self._conn() as c:
             cur = c.execute("INSERT INTO messages(conversation_id,role,content,citations,created_at) VALUES(?,?,?,?,?)",
                             (conv_id, role, content, json.dumps(citations or []), _now()))
@@ -244,8 +306,13 @@ class Database:
                            ct.get("segment_id", ""), ct.get("excerpt", ""), ct.get("source_url", "")))
             c.execute("UPDATE conversations SET updated_at=? WHERE conversation_id=?", (_now(), conv_id))
 
-    def get_messages(self, conv_id):
+    def get_messages(self, conv_id, session_id: str | None = None):
         with self._conn() as c:
+            if session_id is not None:
+                return [dict(r) for r in c.execute(
+                    "SELECT m.* FROM messages m JOIN conversations c ON c.conversation_id=m.conversation_id "
+                    "WHERE m.conversation_id=? AND c.session_id=? ORDER BY m.message_id",
+                    (conv_id, session_id)).fetchall()]
             return [dict(r) for r in c.execute(
                 "SELECT * FROM messages WHERE conversation_id=? ORDER BY message_id", (conv_id,)).fetchall()]
 
