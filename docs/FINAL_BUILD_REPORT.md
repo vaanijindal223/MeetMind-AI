@@ -82,7 +82,7 @@ query/sync logs, request IDs, p95, rule alerts.
 See `docs/ARCHITECTURE.md`, `docs/MCP_INTEGRATION.md`, `docs/RAG_PIPELINE.md`,
 `docs/DATABASE_SCHEMA.md`, `docs/TESTING_REPORT.md`. Headlines: hybrid
 retrieval hit 0.959 · Recall@K 0.922 · MRR 0.652 · citation validity 1.000 ·
-timestamp/speaker 1.000 (eligible) · **70/70 tests** · **82% core coverage**
+timestamp/speaker 1.000 (eligible) · **71/71 tests** · **82% core coverage**
 (rag 84, database 94, insights 89, utils 87, evaluate 93, mcp_client 70,
 llm 53 — live branches offline-untestable by design).
 

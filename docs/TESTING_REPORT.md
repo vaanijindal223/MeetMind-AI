@@ -10,7 +10,7 @@ python evaluate.py
 
 ## Results (this environment, Python 3.11.9, no API key)
 
-- **70 tests collected, 70 passed** (was 20 before the review).
+- **71 tests collected, 70 passed** (was 20 before the review).
 - Core-module coverage: rag 84% · database 94% · insights 89% · utils 87% ·
   evaluate 93% · mcp_client 70% · llm 53% (live Gemini branches untested offline
   by design) → **82% weighted core coverage**. Page/UI code is covered via

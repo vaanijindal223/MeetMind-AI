@@ -7,7 +7,7 @@ touch production secrets without explicit maintainer authorization (see
 `docs/DEPLOYMENT.md`). Live site still runs v1 code until a push is authorized:
 https://meetmind-ai-app.streamlit.app/
 
-- Tests: `.\.venv\Scripts\python.exe -m pytest tests -q` → **70 passed**; core coverage ≈82%
+- Tests: `.\.venv\Scripts\python.exe -m pytest tests -q` → **71 passed**; core coverage ≈82%
 - Evaluation v2 (offline): 47/58 · retrieval hit 0.959 · citation/timestamp/speaker 1.000 · correctness 0.756; original-24 subset **20/24** (baseline 13/24)
 - Clean-install verified in a fresh venv; CI added (`.github/workflows/tests.yml`)
 
