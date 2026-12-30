@@ -72,7 +72,7 @@ These are honest offline-mode numbers: correctness is limited by extractive sent
 
 - **Live URL:** https://meetmind-ai-app.streamlit.app/
 - **Source:** https://github.com/vaanijindal223/MeetMind-AI (branch `main`, main file `app.py`)
-- Deployed via share.streamlit.io "Deploy a public app from GitHub". Cloud build log verified: repo cloned, 112 packages installed (Python 3.14 env), ChromaDB persistent store at `/mount/src/meetmind-ai/data/chroma`, auto-sync fetched 16 meetings and indexed 16 chunks (local embeddings — no `GOOGLE_API_KEY` secret set). Live UI screenshot-verified: all 4 pages, mock-mode labelling, suggested questions.
+- Deployed via share.streamlit.io "Deploy a public app from GitHub". Cloud build log verified: repo cloned, 112 packages installed (Python 3.14 env), ChromaDB persistent store at `/mount/src/meetmind-ai/data/chroma`, auto-sync fetched 16 meetings and indexed 16 chunks. Live UI screenshot-verified: all 4 pages, mock-mode labelling, suggested questions. **Update 2026-12-30:** user set a `GOOGLE_API_KEY` secret (rotated once after a screenshot exposure); cloud logs then verified `gemini-embedding-001:batchEmbedContents 200 OK` + `gemini embeddings` indexing. Generation initially 404'd because `gemini-2.5-flash` was retired for new users; default changed to `gemini-3.5-flash-lite` (commit `43f6c75`), after which the live app answered in **Mode: gemini** with valid citations (deadline evolution Dec 20 → 25 → 30).
 - Note: `meetmind-ai.streamlit.app` was already taken, hence `meetmind-ai-app`. To enable Gemini, add `GOOGLE_API_KEY` (and optionally model overrides) under Manage app → Settings → Secrets, then reboot.
 - Cloud storage is ephemeral: SQLite/ChromaDB reset on reboot; the app re-syncs the mock dataset automatically on empty DB.
 
@@ -89,7 +89,7 @@ These are honest offline-mode numbers: correctness is limited by extractive sent
 | SQLite persistence / conversations | ✅ Verified (tests) |
 | Vector retrieval + filters + citations + abstention (local mode) | ✅ Verified (tests + eval) |
 | Streamlit UI (4 pages, AppTest + live HTTP 200) | ✅ Verified |
-| Google Gemini embeddings/generation | ⚠️ Implemented, **unverified** — no `GOOGLE_API_KEY` available |
+| Google Gemini embeddings/generation | ✅ **Verified live 2026-12-30** — embeddings 200 OK; generation via `gemini-3.5-flash-lite` (2.5-flash retired, fixed in `43f6c75`); "Mode: gemini" confirmed in UI |
 | ChromaDB persistent client | ⚠️ Implemented; DLL blocked by sandbox App Control → in-memory fallback exercised instead |
 | Real Kept MCP | ⚠️ Implemented (discovery-based), **unverified** — no Kept endpoint/credentials/docs available; no endpoints invented |
 
