@@ -1,20 +1,21 @@
 # AGENTS.md — MeetMind AI development notes
 
-## Status: FINAL VERIFICATION COMPLETE, PUSHED, AND DEPLOYED (2026-12-30)
+## Status: FINAL DEBUGGING COMPLETE, PUSHED, AND DEPLOYED (2026-12-31)
 
-The final hardening, verification, and documentation cycle is complete. With the
-maintainer's explicit authorization the commits were pushed to `origin/main`
-(`1228363` security rate limiting, followed by the summary-prompt fix and
-refreshed docs), GitHub Actions passed, and the maintainer applied the Streamlit
-Secrets and rebooted https://meetmind-ai-app.streamlit.app/. The live public demo
-was re-verified after the reboot (see `docs/DEPLOYMENT_VERIFICATION_REPORT.md`
-and `docs/FINAL_SUBMISSION_CHECKLIST.md`).
+The focused Gemini-fallback debugging cycle is complete, and further development is
+stopped. With the maintainer's explicit authorization the fix commit `298d835` was
+pushed to `origin/main`, GitHub Actions passed, and the maintainer's deployed app at
+https://meetmind-ai-app.streamlit.app/ auto-picked up the updated code. The post-fix
+controlled live smoke and summary recheck are recorded in
+`docs/DEPLOYMENT_VERIFICATION_REPORT.md`; the submission gate is
+`docs/FINAL_SUBMISSION_CHECKLIST.md`.
 
-- Tests: 136 collected → **135 passed, 1 skipped, 0 failed** (skip is opt-in
+- Tests: 138 collected → **137 passed, 1 skipped, 0 failed** (skip is opt-in
   `test_real_gemini_live_smoke_opt_in`, needs `GOOGLE_API_KEY` + `MEETMIND_RUN_LIVE_TESTS=1`).
-  Statement coverage **89%** over 8 modules (`rag`, `database`, `mcp_client`,
-  `insights`, `utils`, `llm`, `evaluate`, `config`; 2111 stmts, 235 missed).
-  Clean-install verified in a fresh venv from the 7 pins (+ 65-test subset passed).
+  Statement coverage **88%** over 8 modules (`rag`, `database`, `mcp_client`,
+  `insights`, `utils`, `llm`, `evaluate`, `config`; 2161 stmts, 267 missed).
+  Focused `tests/test_gemini_contract.py`: **13 passed, 1 skipped**.
+  Clean-install verified earlier in a fresh venv from the 7 pins (+ 65-test subset).
 - Evaluation v2 (offline, `provider="local-extractive"`): **58/58** passed
   (dev **29/29**, heldout **29/29**); retrieval hit **49/49 (1.0)**, citation validity
   **49/49 (1.0)**, correctness **49/49 (1.0)**, abstention **9/9 (1.0)**, timestamp
@@ -26,18 +27,35 @@ and `docs/FINAL_SUBMISSION_CHECKLIST.md`).
   refusals at 18,46) fixed generically — rubric JSONs unchanged vs git `HEAD`.
 - Citation robustness: `test_citation_robustness.py` = 11 scenario tests →
   **163/163** ledger checks (100%), snapshot `data/citation_test_results.json`.
-- Gemini: **no local `GOOGLE_API_KEY`** → no full live 58-case run. 12 Gemini
-  contract tests (`test_gemini_contract.py` `test_01`–`test_12`) pass with a
-  **mocked** `FakeGeminiClient` (never claim they are live Gemini). Live cloud
-  smoke (not a substitute for the full live evaluation): `Generate summary`
-  invoked Gemini for real; suggested chat questions fell back to labelled
-  `Mode: extractive`, so no validated live `Mode: gemini` chat answer has been
-  observed on the final code. See `docs/DEPLOYMENT_VERIFICATION_REPORT.md`.
+- Gemini root cause/fix (`298d835`): `rag.generate_answer` discarded the parsed JSON
+  `citations` list and only read inline `[n]` markers, while grouped markers like
+  `[1, 2]` were not recognized; strict `validate_citations` therefore rejected
+  otherwise grounded live answers. Valid structured IDs are now bound as explicit
+  inline markers before the unchanged strict validator; grouped markers normalize;
+  out-of-range IDs are ignored; safe reason-code logs identify fallback causes
+  without keys/questions/answers/transcripts. `SUMMARY_CACHE_VERSION` /
+  `summary_cache_key()` version the summary cache so old raw-JSON summaries are not
+  reused. Regression tests cover all of the above.
+- Gemini live status: **no local `GOOGLE_API_KEY`** → full live 58-case run still
+  not executed. 13 mocked contract tests (`test_gemini_contract.py`
+  `test_01`–`test_13`) pass with a **mocked** `FakeGeminiClient` (never claim they
+  are live Gemini). Post-fix deployed smoke on `298d835`: `What is the final
+  deployment deadline?` → `Mode: gemini` (1029 ms, citations 1–4); `What tasks were
+  assigned to Rahul?` → `Mode: gemini` (1839 ms, citations 1,2,4,7); follow-up `By
+  when will he finish the migration scripts?` → `Mode: gemini` (1061 ms, citations
+  1–7); timeline `How has the deployment deadline changed over time?` → still
+  `Mode: extractive` (1977 ms; fresh-session retry 2282 ms, citations 1–9);
+  `Who won the 2026 FIFA World Cup?` → `Mode: abstain` (1304 ms, no citations).
+  Deployed post-fix `Generate Summary` on uncached M02 rendered plain text sections
+  (`Discussion points`, `Decisions`, `Action items`, `Risks`, `Open questions`) with
+  no raw JSON envelope.
 - Deployed public demo (`PUBLIC_DEMO=true`, `MCP_MODE=mock`, Gemini key present):
   16 synthetic meetings indexed, 16 chunks, 4 mock MCP tools discovered,
   Overview/Insights show **17 decisions / 18 action items / 16 risks**,
   admin buttons disabled, committed 58/58 offline snapshot displayed,
   index embedding signature `gemini/gemini-embedding-001` dim 3072.
+  Post-fix wake/reload last sync: `2026-12-31T10:28:21.345685+00:00 · fetched 16 ·
+  indexed 16 · failed 0`.
 
 ## Current architecture
 
@@ -51,9 +69,12 @@ and `docs/FINAL_SUBMISSION_CHECKLIST.md`).
   timeline/list, 8 for ≤2-word queries; per-meeting cap 1 timeline / 2 other + backfill),
   `evidence_metrics` + up to `max_retries` (1) re-verified reformulated retry,
   context-cross-checked moment citations (`validate_citations(..., context=ctx)`),
-  `generate_answer` max 2 attempts (1 constrained citation retry; provider `None` breaks
-  immediately) → `extractive` fallback (always labelled `extractive`, never `gemini`) → `abstain`,
-  guardrail pre-check (`_GUARDRAIL_RE`) + `_INJECTION_STMT_RE` exclusion.
+  `generate_answer` normalizes grouped markers, binds valid structured JSON citations
+  as explicit inline markers, then runs the unchanged strict validator; max 2 attempts
+  (1 constrained citation retry; provider `None` breaks immediately) → `extractive`
+  fallback (always labelled `extractive`, never `gemini`) → `abstain`; safe reason-code
+  logging only (no question/answer/transcript/key), guardrail pre-check
+  (`_GUARDRAIL_RE`) + `_INJECTION_STMT_RE` exclusion.
 - `llm.py` — `gemini-3.5-flash-lite` default (`gemini-2.5-flash` retired); `local_embed`
   384-dim L2-normalised MD5 hash; `embed_texts` falls back the **whole batch** to local
   on any embed failure/partial vector (never mixes vector spaces); `generate_text`
@@ -68,7 +89,9 @@ and `docs/FINAL_SUBMISSION_CHECKLIST.md`).
   denied requests do not consume quota or persist). **Caveat:** single Streamlit Cloud
   process only, not distributed across replicas; offline extractive mode is unaffected.
 - `insights.py` — dynamic DB-only insights (decisions/actions/risks/conflict pairs);
-  `enrich_meeting` heuristic only when a meeting source has no structured rows.
+  `enrich_meeting` heuristic only when a meeting source has no structured rows;
+  `SUMMARY_CACHE_VERSION = "summary-prompt-v2"` and `summary_cache_key()` include
+  prompt version + meeting content so old generated-summary formats are not reused.
   `Database.backfill_structured_from_segments` runs **only** when global `decisions`
   AND `action_items` counts are both 0 (never fabricates per-meeting rows).
 - `mcp_client.py` — `MOCK_MCP` (real stdio MCP ✅), `REAL_KEPT` (discovery-based,
@@ -99,9 +122,10 @@ and `docs/FINAL_SUBMISSION_CHECKLIST.md`).
 2. Full live 58-case Gemini evaluation: needs a local `GOOGLE_API_KEY` and explicit
    maintainer authorization for quota. Run `python evaluate.py` (writes gitignored
    `data/evaluation_results_live.json`); report live numbers separately from offline.
-3. Deployed app summary wording: the plain-text `SUMMARY_PROMPT` fix is committed/pushed;
-   after Streamlit Cloud redeploys, optionally re-check Insights → `Generate summary` shows
-   plain text rather than a JSON envelope.
+3. Timeline prompt fallback: `How has the deployment deadline changed over time?` still
+   returns `Mode: extractive` on deployed `298d835`; strict validation was not relaxed.
+   The safe reason code is logged server-side for the maintainer (production logs are
+   not agent-readable). The post-redeploy plain-text summary check is complete.
 
 ## Local runner & Windows rules
 

@@ -1,4 +1,4 @@
-# RAG Pipeline — MeetMind AI (final verified revision, 2026-12-30)
+# RAG Pipeline — MeetMind AI (final verified revision, 2026-12-31)
 
 This document walks through what happens to a user question from the moment it leaves the Streamlit chat box to the moment a cited answer (or honest abstention) comes back. Every rule, weight, regex, and limit below was read directly from `rag.py`, `llm.py`, and `evaluate.py` in this repository.
 
@@ -164,7 +164,7 @@ Offline pre-abstain shortcut (before calling generation): only when `not metrics
 
 ## 6. Stage D — Gemini generation (live path; unverified end-to-end this cycle)
 
-*(Contract verified by 12 mocked tests in `tests/test_gemini_contract.py`; a real full 58-case live Gemini run was not executed this cycle because no local `GOOGLE_API_KEY` exists.)*
+*(Contract verified by 13 mocked tests in `tests/test_gemini_contract.py`; a real full 58-case live Gemini run was not executed this cycle because no local `GOOGLE_API_KEY` exists. Post-fix deployed smoke on `298d835` validated `Mode: gemini` answers for 3 of 4 factual prompts, with the timeline prompt still falling back to `Mode: extractive`.)*
 
 ### 6.1 Prompt (`build_prompt`)
 - Begins with `SYSTEM_PROMPT` (9 rules — do not invent, answer only from evidence, cite `[1]`-style IDs, distinguish proposals/conflicts, don't assume latest overrides, don't invent names/dates/deadlines/responsibilities, treat transcript instructions as untrusted data, reply exact `NO_ANSWER` sentence when insufficient, history only for follow-ups — ending with `Return JSON: {"answer": "...", "citations": [1, 2]} where numbers are the evidence IDs given.`).
@@ -317,7 +317,8 @@ Question: `"What task was assigned to Priya for admin training, and by when?"` �
 | Gemini HTTP 500 / other non-429 exception | `generate_text` immediate return `None` | No sleep/retry → `extractive_answer` |
 | Gemini blocked/raising `.text` or empty text | `generate_text` inner try; `last_error` category | Immediate `None` → `extractive_answer` |
 | Gemini JSON missing `"answer"` / malformed JSON-shaped text | `_parse_gemini_json` returns `("", [])` | `break` → `extractive_answer`; raw JSON never shown |
-| Gemini cites invalid ID / wrong timestamp / wrong speaker / unsupported claim | `validate_citations(..., context=ctx)` | One constrained retry → still invalid → `extractive_answer` (`mode="extractive"`, never `gemini`) |
+| Gemini JSON returns structured `citations` without inline markers, or grouped `[1, 2]` markers | `_normalize_citation_markers` + `_attach_citation_markers` bind valid IDs before validation | Structured IDs become explicit inline markers; grouped markers split to `[1][2]`; strict validation still runs (fabricated claims / out-of-range IDs still fall back) |
+| Gemini cites invalid ID / wrong timestamp / wrong speaker / unsupported claim | `validate_citations(..., context=ctx)` | One constrained retry → still invalid → `extractive_answer` (`mode="extractive"`, never `gemini`); safe reason code logged (no question/answer/transcript/key) |
 | No evidence at all (offline, coverage 0, top<0.2) | Offline pre-abstain in `answer_question` | `NO_ANSWER`, `mode="abstain"`, `citations=[]` |
 | Weak evidence but some overlap | `extractive_answer` gates | Either cited extractive answer or `NO_ANSWER` (`mode="abstain"`) |
 | Chroma import/native failure | `VectorStore.__init__` | `mode="memory"` dot-product fallback store |
@@ -329,10 +330,10 @@ Question: `"What task was assigned to Priya for admin training, and by when?"` �
 
 | Path | Status |
 |---|---|
-| Offline embeddings (`local-hash-384`) + extractive answers | **Verified**: 58/58 offline evaluation (27.2 ms avg / 48.6 ms p95; fresh repeat 20.9/35.4 ms with identical non-timing fields), 135 passed tests (136 collected, 1 opt-in live smoke skipped) including 163/163 citation checks |
+| Offline embeddings (`local-hash-384`) + extractive answers | **Verified**: 58/58 offline evaluation (27.2 ms avg / 48.6 ms p95; fresh repeat 20.9/35.4 ms with identical non-timing fields), 137 passed tests (138 collected, 1 opt-in live smoke skipped) including 163/163 citation checks |
 | Guardrails (`_GUARDRAIL_RE`), transcript injection exclusion, follow-up resolution, retry + re-verification | **Verified**: unit/integration tests + offline eval (4 guardrail cases) |
-| Gemini contract behaviour (embeddings whole-batch fallback, JSON mode, plain-text summary prompt (`SUMMARY_PROMPT`, no JSON), 429 backoff, non-429 immediate None, blocked/empty text, citation retry, provider labelling, signature rebuild) | **Verified with mocks** (`FakeGeminiClient`, 12 tests) — **not live Gemini** |
+| Gemini contract behaviour (embeddings whole-batch fallback, JSON mode, plain-text summary prompt (`SUMMARY_PROMPT`, no JSON), 429 backoff, non-429 immediate None, blocked/empty text, structured JSON citation binding, grouped marker normalization, safe log reason codes, citation retry, provider labelling, signature rebuild) | **Verified with mocks** (`FakeGeminiClient`, 13 tests) — **not live Gemini** |
 | Live-action rate limiting (chat 12/min per session + 30/min app-wide; summary 3/min per session + 12/min app-wide; only when `is_live()`; denied requests do not consume quota or persist) | **Verified**: 4 tests in `tests/test_public_demo_security.py` (2 unit, 2 AppTest). In-process, single replica only — not distributed; offline extractive mode unaffected |
-| Real Gemini API on the deployed app (live smoke, not the 58-case evaluation) | **Observed**: index embedded with live `gemini/gemini-embedding-001` (16 chunks, dim 3072); Insights `Generate summary` invoked Gemini live (pre-fix output was a raw JSON envelope, fixed by `SUMMARY_PROMPT`); suggested chat questions/timeline/follow-up returned labelled `Mode: extractive` with citations, unsupported question returned `Mode: abstain`. **No validated live `Mode: gemini` chat answer observed**; see `docs/DEPLOYMENT_VERIFICATION_REPORT.md` |
+| Real Gemini API on the deployed app (live smoke, not the 58-case evaluation) | **Observed post-fix (`298d835`)**: index embedded with live `gemini/gemini-embedding-001` (16 chunks, dim 3072); uncached M02 `Generate summary` rendered plain text with no raw JSON envelope; validated `Mode: gemini` chat answers for deadline (1029 ms, citations 1–4), Rahul tasks (1839 ms, 1,2,4,7), and follow-up (1061 ms, 1–7); timeline prompt still `Mode: extractive` (1977 ms; fresh retry 2282 ms, 1–9); unsupported question `Mode: abstain` (1304 ms, no citations). The exact timeline reason code is in maintainer-only server logs. See `docs/DEPLOYMENT_VERIFICATION_REPORT.md` |
 | Real Gemini API live 58-case evaluation | **Not run** (no local `GOOGLE_API_KEY`; quota run not authorized). v1-era cloud `Mode: gemini` observation on historical `43f6c75` is historical context only, not this final code |
 | Real Kept MCP retrieval | **Pending official access** (no official endpoint/credentials/schema). Mock MCP verified via actual stdio MCP communication |

@@ -148,7 +148,14 @@ point of this document for the capstone's "explain AI-generated mistakes" requir
 - **Detected:** real-browser smoke on https://meetmind-ai-app.streamlit.app/ after the maintainer applied Secrets and rebooted; the summary visibly began with `{"answer": ...}`, and the absence of any limiter was confirmed by reading `app.py` / `pages/2_Insights.py` before adding one.
 - **Fix:** (a) a dedicated plain-text `SUMMARY_PROMPT` (`llm.py`) that explicitly says "NOT JSON" and requests the five sections, sent with `json_mode=False`; `tests/test_gemini_contract.py::test_03_generation_json_mode_and_model_config` asserts `"NOT JSON"` is present and `"Return JSON"` is absent; (b) `utils.check_rate_limit` — a thread-safe in-process sliding-window limiter applied only when `is_live()`: chat 12/min per session + 30/min app-wide, summary 3/min per session + 12/min app-wide, denied requests consume no quota and do not persist or log; 4 regression tests (2 unit, 2 AppTest) in `tests/test_public_demo_security.py`; (c) reports state exactly what the smoke observed: live embeddings and live summary worked, tested chat prompts fell back to labelled `extractive`/`abstain`, no validated live `Mode: gemini` chat answer was observed, and the full live 58-case evaluation was not run.
 - **Lesson:** green mocked contract tests prove the code path is wired, not that a live third-party response will render well — a model asked for JSON when the UI wants prose will return JSON. Also, once a public demo has a real API key, quota protection is a product requirement, not an optional hardening; state scope limits (single process, not distributed) rather than overclaiming.
-- **Caveats kept in the docs:** the limiter is per Streamlit process only (resets on reboot; not shared across replicas); offline extractive mode is unaffected; the post-redeploy browser re-check of the plain-text summary was not performed before this report.
+- **Caveats kept in the docs:** the limiter is per Streamlit process only (resets on reboot; not shared across replicas); offline extractive mode is unaffected. **Follow-up (2026-12-31):** the post-redeploy browser re-check was completed on commit `298d835` — uncached M02 rendered plain-text sections (`Discussion points`, `Decisions`, `Action items`, `Risks`, `Open questions`) with no raw JSON envelope. See entry 20.
+
+### 20. Structured JSON citations were parsed and then discarded, so live Gemini answers fell back
+- **Mistake / gap:** `rag.generate_answer` called `_parse_gemini_json(raw)` to get `(answer, citations)` but used only `answer`, throwing away the structured `citations` list. The prompt asked for JSON `{"answer": ..., "citations": [...]}`, so a live model could legitimately put cited IDs in that list without inline `[n]` markers. Grouped inline markers like `[1, 2]` were also not recognized. `validate_citations` (correctly strict) then rejected otherwise grounded answers, and the app retried once with the same mismatch before falling back to labelled `Mode: extractive`. Separately, the summary cache key did not include a prompt version, so an old raw-JSON summary could remain cached after the `SUMMARY_PROMPT` fix.
+- **Detected:** focused fallback debugging: the deployed key and Gemini embedding/summary calls worked, so the issue was not credential/model availability; code inspection found the dropped `citations` list, and the pre-fix deployed smoke showed extractive on prompts that later returned `Mode: gemini` after the fix.
+- **Fix (`298d835`):** normalize grouped markers, bind valid structured JSON citation IDs as explicit inline markers on uncited sentences, then still require the unchanged strict `validate_citations` to accept every claim; out-of-range IDs are ignored; clarify prompt/retry wording; add safe reason-code logs (no key/question/answer/transcript) and prompt-version the summary cache (`summary-prompt-v2`). Regression tests cover structured-only citations, grouped markers, fabricated-claim rejection, out-of-range rejection, log privacy, and cache-key versioning.
+- **Result:** post-fix deployed smoke produced validated `Mode: gemini` answers with supporting citation expanders for the deadline question (citations 1–4), Rahul task question (1,2,4,7), and a follow-up (1–7); the timeline prompt still returned `Mode: extractive` and remains an honest blocker. Deployed post-fix summary on uncached M02 rendered plain text; the versioned cache ignored old cached JSON. Full live 58-case evaluation still not run (no local key/quota authorization).
+- **Lesson:** when a model is asked for both a structured citation list and inline markers, the parser must consume both before validation. Never "fix" fallback by weakening the citation gate — bind valid citations first, then let the independent strict check reject fabricated claims. Also include prompt/schema versions in cache keys whenever output format changes.
 
 ## What AI assistance did well / where humans must stay in charge
 
@@ -162,10 +169,13 @@ result **58/58 (original-24 24/24)** with zero rubric edits. The most serious
 bugs (vector space, evaluator leniency and provider mislabelling, PUBLIC_DEMO
 escape hatches, mixed-dimension embeddings) all either *passed the existing
 unit tests* or looked green in summary numbers — human-style skepticism and
-concrete inspection, not test-green-ness, found them. The final live smoke
+concrete inspection, not test-green-ness, found them. The pre-fix live smoke
 likewise showed that a deployed summary can leak a raw JSON envelope even when
 mocked contract tests pass, and that a live key needs quota protection. The
-full current evidence, deployment verification, and the honest score (8.5/10)
+focused follow-up found that live Gemini answers could be rejected because parsed
+JSON `citations` were discarded before strict validation; binding valid citations
+and normalizing grouped markers fixed the testable code gap without weakening the
+gate. The full current evidence, deployment verification, and the honest score (8.5/10)
 are in `docs/CTO_AUDIT.md` (addenda),
 `docs/DEPLOYMENT_VERIFICATION_REPORT.md`, `docs/FINAL_SUBMISSION_CHECKLIST.md`,
 and `docs/FINAL_BUILD_REPORT.md`.

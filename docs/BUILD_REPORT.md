@@ -125,25 +125,29 @@ python evaluate.py            # optional: evaluation
 2. **Real Kept MCP:** obtain official endpoint/transport/auth from Kept docs, set `MCP_MODE=real` + `KEPT_MCP_URL/KEPT_MCP_TRANSPORT/KEPT_MCP_TOKEN`, then run a sync from the Meetings page to verify.
 3. **Deployment:** push to GitHub and deploy on Streamlit Community Cloud with secrets set; use synthetic data only on the public instance (SQLite/ChromaDB are ephemeral there).
 
-## 14. Final verification addendum (2026-12-30 — current state; supersedes §1–13)
+## 14. Final verification addendum (2026-12-31 — current state; supersedes §1–13)
 
 The project has since gone through a senior-review cycle (real MCP over stdio
 in mock mode with three explicit data modes, moment-level strict citations,
 cosine-correct hybrid retrieval, dynamic DB-only insights, v2 schema with
 migrations and session ownership, monitoring and connection pages, CI +
-Dockerfile) and then a final hardening/verification/deployment cycle. Current
-measured state — offline unless labelled live/deployed:
+Dockerfile), a final hardening/verification/deployment cycle, and a focused
+Gemini-fallback debugging cycle. Current measured state — offline unless
+labelled live/deployed:
 
-- **Tests:** 136 collected → **135 passed, 1 skipped, 0 failed** (skip = opt-in
+- **Tests:** 138 collected → **137 passed, 1 skipped, 0 failed** (skip = opt-in
   live Gemini smoke test needing `GOOGLE_API_KEY` + `MEETMIND_RUN_LIVE_TESTS=1`).
-  17 test files: unit, real stdio MCP integration, 12 mocked Gemini contract
-  tests (including the plain-text summary prompt assertion), 11
-  citation-robustness scenarios, 11 public-demo security/rate-limit tests
-  (7 lockdown/isolation + 4 rate-limit), session isolation, foreign-dataset
-  generalization, 21 AppTest UI tests across all 7 screens.
-- **Coverage:** **89%** statement coverage over the 8 core modules (`rag`,
+  17 test files: unit, real stdio MCP integration, 13 mocked Gemini contract
+  tests (including the plain-text summary prompt and the structured-JSON citation
+  regression), 11 citation-robustness scenarios, 11 public-demo
+  security/rate-limit tests (7 lockdown/isolation + 4 rate-limit), session
+  isolation, foreign-dataset generalization, 21 AppTest UI tests across all 7
+  screens. Focused `tests/test_gemini_contract.py`: 13 passed, 1 skipped.
+- **Coverage:** **88%** statement coverage over the 8 core modules (`rag`,
   `database`, `mcp_client`, `insights`, `utils`, `llm`, `evaluate`, `config`;
-  2111 statements, 235 missed; `utils` 92%).
+  2161 statements, 267 missed, 1894 covered; `rag` 89%, `database` 94%,
+  `evaluate` 90%, `insights` 95%, `llm` 90%, `mcp_client` 72%, `config` 76%,
+  `utils` 92%; two consecutive coverage runs agreed).
 - **Offline evaluation (58-case v2 dataset, `provider="local-extractive"`):**
   **58/58** passed (dev 29/29, heldout 29/29); retrieval 49/49, strict citation
   validity 49/49, correctness 49/49, abstention 9/9, incorrect refusal 0/49,
@@ -154,22 +158,38 @@ measured state — offline unless labelled live/deployed:
   (11 failures + 2 false refusals) were fixed with generic mechanisms and
   **zero rubric edits**; both rubric JSON files have zero diff vs `git HEAD`.
 - **Citation robustness ledger:** **163/163** (`data/citation_test_results.json`).
-- **Live-action rate limiting (new):** thread-safe in-process sliding window
+- **Live-action rate limiting:** thread-safe in-process sliding window
   in `utils.check_rate_limit`, active only when `is_live()`: chat 12/min per
   session + 30/min app-wide; Insights summary 3/min per session + 12/min
   app-wide; denied requests do not consume quota or persist. In-process only
   (single Cloud process; not distributed); offline extractive mode unaffected.
+- **Focused Gemini-fallback fix (`298d835`):** `rag.generate_answer` had parsed
+  JSON into `(answer, citations)` but discarded the structured `citations` list,
+  relying only on inline `[n]` markers; grouped `[1, 2]` markers were not
+  normalized before the unchanged strict `validate_citations` gate. The fix binds
+  valid structured IDs as explicit inline markers before strict validation,
+  normalizes grouped markers, ignores out-of-range IDs, adds safe reason-code
+  logs (no key/question/answer/transcript), and prompt-versions the summary cache
+  (`summary-prompt-v2`) so old raw-JSON cached summaries are not reused.
+  Regression tests cover all of this. Strict citation validation was not
+  weakened.
 - **Live Gemini:** no full live 58-case run (no local `GOOGLE_API_KEY`; quota
-  not authorized), so no live evaluation numbers are claimed. 12 mocked
+  not authorized), so no live evaluation numbers are claimed. 13 mocked
   contract tests pass with `FakeGeminiClient` (not live Gemini). Official Google
   docs confirm `gemini-3.5-flash-lite` (stable/GA, structured output/JSON) and
   `gemini-embedding-001` (stable text embedding, 2048-token limit, dims
-  128–3072). **Deployed live smoke** (not a substitute for the 58-case run):
-  live Gemini embeddings (16 chunks, dim 3072) and live Insights `Generate
-  summary` observed; pre-fix summary appeared as a raw JSON envelope, fixed by
-  the dedicated plain-text `SUMMARY_PROMPT` (committed and pushed). Tested chat
-  questions returned labelled `Mode: extractive` / `Mode: abstain` — no
-  validated live `Mode: gemini` chat answer observed.
+  128–3072). **Post-fix deployed smoke on `298d835`** (not a substitute for the
+  58-case run): live Gemini embeddings (16 chunks, dim 3072); uncached M02
+  `Generate summary` rendered plain text (`Discussion points`, `Decisions`,
+  `Action items`, `Risks`, `Open questions`) with no raw JSON envelope; chat
+  results: `What is the final deployment deadline?` → `Mode: gemini` (1029 ms,
+  citations 1–4), `What tasks were assigned to Rahul?` → `Mode: gemini`
+  (1839 ms, citations 1,2,4,7), follow-up `By when will he finish the migration
+  scripts?` → `Mode: gemini` (1061 ms, citations 1–7), timeline `How has the
+  deployment deadline changed over time?` → still `Mode: extractive` (1977 ms;
+  fresh-session retry 2282 ms, citations 1–9), `Who won the 2026 FIFA World
+  Cup?` → `Mode: abstain` (1304 ms, no citations). Citation expanders showed
+  speaker/timestamp/evidence and linked records.
 - **MCP:** mock path verified over real stdio MCP (4 tools, 16 synthetic
   meetings; 4 tools discovered on the deployed app too). Mock MCP integration
   verified through actual MCP communication. Real Kept integration implemented
@@ -178,17 +198,21 @@ measured state — offline unless labelled live/deployed:
   headless Edge mobile viewport (390×844, DOM geometry), a real-browser
   `PUBLIC_DEMO=true` run locally, and the deployed app after Secrets + Reboot
   (16 synthetic meetings, 16 chunks, 17 decisions / 18 action items / 16 risks,
-  admin buttons disabled, committed 58/58 snapshot displayed).
+  admin buttons disabled, committed 58/58 snapshot displayed). Post-fix
+  wake/reload last sync: `2026-12-31T10:28:21.345685+00:00 · fetched 16 ·
+  indexed 16 · failed 0`.
 - **Git / CI / deployment:** with maintainer authorization pushed to
-  `origin/main` (`1228363` rate limiting, then the summary-prompt fix and docs).
-  GitHub Actions run `52762763908` for `1228363` completed **success**; the final
-  commit was verified via the GitHub API. The maintainer applied Streamlit
+  `origin/main` (`1228363` rate limiting → `0b2f1e4` plain-text `SUMMARY_PROMPT`
+  → **`298d835`** focused fallback fix + regression tests). GitHub Actions run
+  `52773527184` for `298d835` completed **success** (pytest + offline
+  `evaluate.py`; created `2026-12-30T14:47:37Z`, completed `14:49:10Z`); earlier
+  runs passed for `1228363` and `0b2f1e4`. The maintainer applied Streamlit
   Secrets (`MCP_MODE="mock"`, `PUBLIC_DEMO=true`,
   `GEMINI_MODEL="gemini-3.5-flash-lite"`,
   `GEMINI_EMBEDDING_MODEL="gemini-embedding-001"`, existing `GOOGLE_API_KEY`
-  preserved) and rebooted the app.
+  preserved) and rebooted the app. Production logs are maintainer-only.
 
 Full current evidence: `docs/FINAL_BUILD_REPORT.md`, `docs/TESTING_REPORT.md`,
-`docs/EVALUATION_REPORT.md`, `docs/CTO_AUDIT.md` (addendum),
+`docs/EVALUATION_REPORT.md`, `docs/CTO_AUDIT.md` (addenda),
 `docs/DEPLOYMENT_VERIFICATION_REPORT.md`, `docs/FINAL_SUBMISSION_CHECKLIST.md`,
 `docs/AI_USAGE_AND_MISTAKES.md`, `docs/COMPLETE_PROJECT_STUDY_GUIDE.md`.

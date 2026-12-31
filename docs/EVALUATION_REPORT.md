@@ -1,4 +1,4 @@
-# Evaluation Report — final verified methodology and measured results (2026-12-30)
+# Evaluation Report — final verified methodology and measured results (2026-12-31)
 
 All final numbers in this report are measured, offline (`provider = "local-extractive"`, no `GOOGLE_API_KEY`, deterministic scoring, **no LLM judge**), from committed `data/evaluation_results.json` (`generated_at = 2026-12-30T12:19:47.713027+00:00`, `dataset_version = "2.0"`, `app_version = "2.0.0"`, `split = "all"`). Live-Gemini history, mocked Gemini contract tests, and the 163-check citation robustness ledger are reported in **separate sections** and never merged into offline scores.
 
@@ -59,12 +59,12 @@ Baselines were measured, not assumed:
 
 > **Fresh repeatability re-run:** an end-of-cycle offline run (temporary DB/Chroma, `--out` to a temp file) reproduced **58/58** with zero per-case differences on every non-timing field; latency varies by machine load — that run measured **20.9 ms avg / 35.4 ms p95** (dev 20.6 / 33.5 ms, heldout 21.1 / 35.4 ms) while the committed snapshot records 27.2 / 48.6 ms. All accuracy, citation, and aggregation metrics matched exactly. The committed snapshot was not overwritten.
 
-Target check (user target: correctness ≥85% prefer ≥90%, retrieval >95%, citation validity >95%, abstention >90%, core coverage >80%, all tests passing — **met offline**; "core coverage" here denotes core functional/test pass coverage; statement code coverage is separately **89%**):
+Target check (user target: correctness ≥85% prefer ≥90%, retrieval >95%, citation validity >95%, abstention >90%, core coverage >80%, all tests passing — **met offline**; "core coverage" here denotes core functional/test pass coverage; statement code coverage is separately **88%**):
 - Correctness offline: **49/49 = 100%** (≥90% target met offline).
 - Retrieval hit: **49/49 = 100%** (>95% met).
 - Citation validity: **49/49 = 100%** (>95% met); citation robustness **163/163 = 100%**.
 - Abstention: **9/9 = 100%** (>90% met).
-- Tests: **135 passed, 1 skipped (opt-in live smoke), 0 failed** of 136.
+- Tests: **137 passed, 1 skipped (opt-in live smoke), 0 failed** of 138.
 
 ### Top-level provenance of `data/evaluation_results.json`
 
@@ -118,13 +118,13 @@ Every row below was re-traced in an **isolated temporary SQLite DB + temporary C
 - **Full live 58-case Gemini evaluation: NOT RUN (blocked locally; not authorized for quota).** There is no `GOOGLE_API_KEY` in the local environment (the earlier screenshot-exposed key was rotated; this session never requested or printed a key). Remote Streamlit Secrets were updated by the maintainer only (this agent never read, printed, or changed secret values). No live Gemini evaluation score is claimed or estimated, and no `data/evaluation_results_live.json` exists.
 - `gemini_client_configured` is `false` in `data/evaluation_results.json`; `llm_stats` in that file shows `gen_calls = 0`, `embed_calls = 0`, confirming zero Gemini API calls were made for the committed 58/58 snapshot.
 - **Official model support verified (Google documentation):** `gemini-3.5-flash-lite` is a stable/GA Gemini model that supports structured output/JSON; `gemini-embedding-001` is a stable text embedding model with a 2048-token input limit and flexible output dimensions (128–3072); the app requests dim 3072.
-- **Live cloud smoke on the final deployed code (NOT the 58-case evaluation; details in `docs/DEPLOYMENT_VERIFICATION_REPORT.md`):** after the maintainer set Secrets and rebooted, the deployed app indexed 16 synthetic chunks with live `gemini/gemini-embedding-001` embeddings (signature dim 3072), and Insights `Generate summary` called Gemini live and returned a Gemini-generated summary (pre-fix output appeared as a raw JSON envelope; the dedicated plain-text `SUMMARY_PROMPT` fix is committed and pushed). Suggested chat questions about the deployment deadline, its timeline, and a follow-up returned labelled `Mode: extractive` with valid citations; an unsupported question returned `Mode: abstain`. **No validated live `Mode: gemini` chat answer was observed**, so live Gemini chat quality remains unverified pending a full live evaluation.
+- **Live cloud smoke on the final deployed code (NOT the 58-case evaluation; details in `docs/DEPLOYMENT_VERIFICATION_REPORT.md`):** the deployed app indexed 16 synthetic chunks with live `gemini/gemini-embedding-001` embeddings (signature dim 3072), and uncached Insights `Generate summary` on commit `298d835` rendered plain-text sections (`Discussion points`, `Decisions`, `Action items`, `Risks`, `Open questions`) with no raw JSON envelope. Pre-fix deployed smoke showed `Mode: extractive` fallbacks; the focused fix in `298d835` binds structured JSON citation IDs as inline markers before the unchanged strict validator and normalizes grouped markers. Post-fix deployed smoke: `What is the final deployment deadline?` → `Mode: gemini` (1029 ms, citations 1–4), `What tasks were assigned to Rahul?` → `Mode: gemini` (1839 ms, citations 1,2,4,7), follow-up `By when will he finish the migration scripts?` → `Mode: gemini` (1061 ms, citations 1–7); timeline `How has the deployment deadline changed over time?` → still `Mode: extractive` (1977 ms; fresh-session retry 2282 ms, citations 1–9); unsupported `Who won the 2026 FIFA World Cup?` → `Mode: abstain` (1304 ms, no citations). **Live Gemini chat is partially verified; the timeline prompt remains an honest blocker and no full live 58-case score is claimed.**
 
-### 6.2 Mocked Gemini contract tests (12 passing — NOT live Gemini)
+### 6.2 Mocked Gemini contract tests (13 passing — NOT live Gemini)
 
-`tests/test_gemini_contract.py` injects `FakeGeminiClient` (monkeypatched `get_client`/client state) so all 12 aspects run deterministically with **zero network calls**. Passing them proves code-contract compliance, **not** live model quality or live API availability:
+`tests/test_gemini_contract.py` injects `FakeGeminiClient` (monkeypatched `get_client`/client state) so all 13 contract tests run deterministically with **zero network calls**. Passing them proves code-contract compliance, **not** live model quality or live API availability:
 
-Exact test function names (prefixes `test_01`…`test_12`) in `tests/test_gemini_contract.py`:
+Exact test function names (prefixes `test_01`…`test_13`) in `tests/test_gemini_contract.py`:
 
 | Test function | Aspect verified with `FakeGeminiClient` | Result |
 |---|---|---|
@@ -140,6 +140,7 @@ Exact test function names (prefixes `test_01`…`test_12`) in `tests/test_gemini
 | `test_10_prompt_injection_guardrail_and_transcript_injection` | User guardrail pre-check refusal and transcript-embedded prompt injection neutralization | ✅ Mocked pass |
 | `test_11_evaluation_labels_all_fallback_run_local_extractive_never_gemini` | Evaluator labels an all-fallback run `local-extractive` (with `gemini_verified_answers=0`); fallback answers never labelled Gemini | ✅ Mocked pass |
 | `test_12_embedding_index_signature_compatibility_and_rebuild` | Embedding signature incompatibility triggers clean index rebuild; query dimension mismatch is refused | ✅ Mocked pass |
+| `test_13_structured_json_citations_grouped_markers_and_safe_diagnostics` | Structured JSON `citations` without inline markers are bound and accepted only if strict validation passes; grouped `[1, 2]` markers normalize; fabricated sentences and out-of-range IDs still fall back; logs contain no key/question/answer | ✅ Mocked pass |
 
 Plus `test_real_gemini_live_smoke_opt_in`: **1 skipped** in normal runs — runs a real Gemini smoke call only when both `GOOGLE_API_KEY` is set and `MEETMIND_RUN_LIVE_TESTS=1`.
 

@@ -1,4 +1,4 @@
-# Testing Report — final measured results (2026-12-30)
+# Testing Report — final measured results (2026-12-31)
 
 Environment: Windows 11 (`win32`), Python 3.11.9 virtualenv `.venv` in `MeetMind-AI/`, **no `GOOGLE_API_KEY`** set (`PUBLIC_DEMO=false` for default test runs unless a test overrides it via monkeypatch/fixtures). Dependency pins in `requirements.txt` (7 pins) matched installed packages and `pip check` returned clean:
 `streamlit==1.69.0`, `google-genai==3.12.0`, `chromadb==1.5.9`, `mcp==2.4.1`, `python-dotenv==1.2.5`, `pytest==9.2.0`, `pytest-cov==7.1.0`.
@@ -48,13 +48,13 @@ python evaluate.py --out <custom_path.json>
 
 ## 2. Headline pytest result
 
-- **136 tests collected → 135 passed, 1 skipped, 0 failed.**
-- Timing (final post-security/summary-prompt run): **81.91s** without coverage; **118.41s** with coverage enabled; **exit code 0**.
+- **138 tests collected → 137 passed, 1 skipped, 0 failed.**
+- Timing (final post-fix run on `298d835`): **107.43s** pytest time (**109.44s** wall) without coverage; **120.48s** pytest time (**122.64s** wall) with coverage enabled; exit code 0. A second consecutive coverage run reproduced the same counts at **127.32s** pytest time (**129.13s** wall).
 - The single skip is **`tests/test_gemini_contract.py::test_real_gemini_live_smoke_opt_in`**. It is skipped unless **both** `GOOGLE_API_KEY` is non-empty **and** environment variable `MEETMIND_RUN_LIVE_TESTS=1` are set. It was **not** run because no `GOOGLE_API_KEY` is present locally.
 - The four 2026-12-30 hardening additions: live-action rate limiting (in-process sliding window, per-session + app-wide; chat 12/min + 30/min, summary 3/min + 12/min; only when `is_live()`; denied requests do not consume quota or persist) with 4 regression tests (2 unit, 2 AppTest) in `tests/test_public_demo_security.py`, plus the plain-text `SUMMARY_PROMPT` assertion in `tests/test_gemini_contract.py` (Insights summary must not request JSON).
-- The 12 other tests in `tests/test_gemini_contract.py` (`test_01`–`test_12`) all **passed using `FakeGeminiClient` mocks** — they are **contract tests, not live Gemini tests**. Offline evaluation (`evaluate.py`) is deterministic and uses local embeddings/extractive generation, so no paid/quota API calls occur in CI.
+- The 13 mocked contract tests in `tests/test_gemini_contract.py` (`test_01`–`test_13`) all **passed using `FakeGeminiClient` mocks** — they are **contract tests, not live Gemini tests**. The focused-fix regression `test_13_structured_json_citations_grouped_markers_and_safe_diagnostics` covers structured-JSON binding, grouped markers, fabricated-claim rejection, out-of-range IDs, and log privacy. `test_summary_cache_key_is_prompt_versioned` in `tests/test_insights_dynamic.py` covers summary cache invalidation. Offline evaluation (`evaluate.py`) is deterministic and uses local embeddings/extractive generation, so no paid/quota API calls occur in CI.
 
-## 3. Collected tests per file (17 test files, sum = 136)
+## 3. Collected tests per file (17 test files, sum = 138)
 
 | Test file | Collected | Primary coverage focus |
 |---|---|---|
@@ -65,8 +65,8 @@ python evaluate.py --out <custom_path.json>
 | `tests/test_database.py` | 4 | Base SQLite CRUD, dedup, persistence, query logs |
 | `tests/test_database_v2.py` | 6 | Schema migration from v1 DB, structured child tables, hash consistency, `session_id` conversation ownership (`PermissionError` on foreign `add_message`), global-only backfill semantics |
 | `tests/test_evaluation_v2.py` | 28 | Rubric files unchanged vs git `HEAD`; `BASELINE_FAILED_1BASED` parametrized 13-case regression (`test_baseline_11_failures_now_pass` over 11 failures + 2 false refusals); no hardcoded answers/names/dates/meeting IDs in `rag.py`; false refusal fails `passed` & fallback never labelled `gemini`; 5 fictional fresh-dataset `test_fresh_*` generalization tests; evaluator metric rules |
-| `tests/test_gemini_contract.py` | 13 | 12 `FakeGeminiClient` contract tests (`test_01_embeddings_gemini_provider_model_and_dimension`, `test_02_embeddings_failed_or_partial_batch_fall_back_to_local` [covers both failed and partial batches], `test_03_generation_json_mode_and_model_config` [also asserts the summary prompt does **not** contain `Return JSON` and does contain `NOT JSON`], `test_04_invalid_blocked_empty_and_server_error_responses`, `test_05_rate_limit_429_bounded_backoff_and_extractive_fallback`, `test_06_citation_gate_retries_once_then_falls_back`, `test_07_cross_meeting_synthesis_with_gemini`, `test_08_followup_resolution_and_history_in_prompt`, `test_09_abstention_on_unsupported_question`, `test_10_prompt_injection_guardrail_and_transcript_injection`, `test_11_evaluation_labels_all_fallback_run_local_extractive_never_gemini`, `test_12_embedding_index_signature_compatibility_and_rebuild`) + **1 skipped** opt-in live smoke (`test_real_gemini_live_smoke_opt_in`) |
-| `tests/test_insights_dynamic.py` | 4 | Dynamic insights on a foreign dataset (no Atlas residue), conflict pairing, structured enrichment, CSV-safe row shapes |
+| `tests/test_gemini_contract.py` | 14 | 13 `FakeGeminiClient` contract tests (`test_01_embeddings_gemini_provider_model_and_dimension`, `test_02_embeddings_failed_or_partial_batch_fall_back_to_local` [covers both failed and partial batches], `test_03_generation_json_mode_and_model_config` [also asserts the summary prompt does **not** contain `Return JSON` and does contain `NOT JSON`], `test_04_invalid_blocked_empty_and_server_error_responses`, `test_05_rate_limit_429_bounded_backoff_and_extractive_fallback`, `test_06_citation_gate_retries_once_then_falls_back`, `test_07_cross_meeting_synthesis_with_gemini`, `test_08_followup_resolution_and_history_in_prompt`, `test_09_abstention_on_unsupported_question`, `test_10_prompt_injection_guardrail_and_transcript_injection`, `test_11_evaluation_labels_all_fallback_run_local_extractive_never_gemini`, `test_12_embedding_index_signature_compatibility_and_rebuild`, `test_13_structured_json_citations_grouped_markers_and_safe_diagnostics`) + **1 skipped** opt-in live smoke (`test_real_gemini_live_smoke_opt_in`) |
+| `tests/test_insights_dynamic.py` | 5 | Dynamic insights on a foreign dataset (no Atlas residue), conflict pairing, structured enrichment, CSV-safe row shapes, prompt-versioned summary cache key (`SUMMARY_CACHE_VERSION`) |
 | `tests/test_mcp.py` | 5 | MCP client abstraction, sync/dedup, `LOCAL_JSON` vs MCP modes |
 | `tests/test_mcp_stdio.py` | 5 | **Real stdio MCP integration**: spawns `mock_mcp_server.py` subprocess, SDK `ClientSession` initialize, discovers 4 tools with schemas, fetches list/detail/transcripts, syncs 16 meetings through MCP |
 | `tests/test_public_demo_security.py` | 11 | 7 public-demo/isolation tests (`PUBLIC_DEMO` coerces `REAL_KEPT` → `MOCK_MCP` with `MCPError` guards; synthetic-only reads/retrieval; reconciliation never deletes non-synthetic rows; global-only backfill; DB-level `session_id` ownership; cross-session UI/chat isolation) + **4 rate-limit tests**: per-session window isolation and scope, global cap across new sessions + bucket pruning, AppTest chat blocks excess live Gemini questions (`12/min` session cap), AppTest Insights summary blocks excess live calls (`3/min` session cap); denied requests do not consume quota or get logged |
@@ -75,32 +75,32 @@ python evaluate.py --out <custom_path.json>
 | `tests/test_transcript.py` | 5 | Segment parsing formats (`[12:30] Name (Role):`, no-timestamp, no-role), speaker/role extraction, date helpers |
 | `tests/test_ui_interactions.py` | 8 | AppTest interactive flows on **fictional** meetings (`UI1`/`UI2`/`UI3`) in isolated temp DB/Chroma: chat interactions, filters, Insights expanders/CSV/summary, Monitoring 20-log nearest-rank p95 (`19 ms`) verification, Connection page, fake key `AIzaFAKE_...` never rendered anywhere in UI |
 | `tests/test_ui_pages.py` | 8 | AppTest smoke tests for **all 8 Streamlit entry/page scripts** (`app.py` + 6 `pages/` = 7 UI screens plus script-level checks) inside an isolated `seeded_ui_env` temp DB/Chroma fixture — never touches the repo's real `data/meetmind.db` or `data/chroma/` |
-| **Total** | **136** | **135 passed + 1 skipped (opt-in live smoke)** |
+| **Total** | **138** | **137 passed + 1 skipped (opt-in live smoke)** |
 
 Coverage by area summary:
 - **Data & schema:** `test_database.py`, `test_database_v2.py`, `test_transcript.py`, `test_chunking_v2.py` — parsing, normalization, migration, composite keys, cascades, hash dedup, structured backfill guard.
 - **Retrieval & grounding:** `test_rag.py`, `test_retrieval_v2.py`, `test_evaluation_v2.py` — hybrid scoring, filters-first, timeline/list widening, evidence retry/re-verification, 13 baseline positions, 5 fresh fictional datasets.
 - **Citation correctness & anti-forgery:** `test_citations_strict.py`, `test_citation_robustness.py` — strict claim/ID/timestamp/speaker checks and `context` cross-checking (163 ledger assertions + strict unit tests).
 - **MCP protocol:** `test_mcp.py`, `test_mcp_stdio.py` — real subprocess stdio MCP and normalization/reconciliation.
-- **LLM provider contracts (mocked):** `test_gemini_contract.py` — 12 deterministic mocked cases covering Gemini happy path, rate limits, HTTP-500/blocked/empty/invalid outputs, fallback labelling, plain-text summary prompt (no JSON request), and index signature compatibility.
+- **LLM provider contracts (mocked):** `test_gemini_contract.py` — 13 deterministic mocked cases covering Gemini happy path, rate limits, HTTP-500/blocked/empty/invalid outputs, fallback labelling, plain-text summary prompt (no JSON request), structured JSON citation binding, grouped marker normalization, safe reason-code logs, and index signature compatibility.
 - **Security, tenancy & quota protection:** `test_public_demo_security.py` — 11 dedicated tests: 7 `PUBLIC_DEMO` lockdown/reconciliation/backfill/session-isolation tests + 4 live-action rate-limit tests (2 unit, 2 AppTest).
 - **Frontend (AppTest):** `test_app.py`, `test_ui_pages.py`, `test_ui_interactions.py`, plus 2 AppTest tests in `test_public_demo_security.py` — 21 AppTest-oriented tests executing `app.py` and all 6 `pages/` scripts and interacting with widgets.
 
 ## 4. Measured statement coverage (8 modules in `--cov` scope)
 
-Full synchronous run with coverage (final code, including the rate limiter and summary prompt): **2111 total statements, 235 missed → 89% TOTAL statement coverage** (rounded by coverage.py). Branch coverage was not enabled (no `--branch` flag). Run time 118.41s with 135 passed, 1 skipped.
+Full synchronous run with coverage (final code `298d835`, including rate limiting, plain-text summary prompt, and Gemini citation-binding fix): **2161 total statements, 267 missed → 88% TOTAL statement coverage** (87.64% unrounded; rounded by coverage.py). Branch coverage was not enabled (no `--branch` flag). Run time 120.48s pytest (122.64s wall) with 137 passed, 1 skipped; a second consecutive run reproduced the identical 2161/267/88% counts.
 
 | Module | Statements | Missed | Covered statements | Line coverage (reported) |
 |---|---|---|---|---|
-| `rag.py` | 1161 | 105 | 1056 | **91%** |
+| `rag.py` | 1204 | 137 | 1067 | **89%** |
 | `database.py` | 198 | 12 | 186 | **94%** |
 | `evaluate.py` | 154 | 15 | 139 | **90%** |
-| `insights.py` | 77 | 4 | 73 | **95%** |
-| `llm.py` | 107 | 11 | 96 | **90%** |
+| `insights.py` | 83 | 4 | 79 | **95%** |
+| `llm.py` | 108 | 11 | 97 | **90%** |
 | `mcp_client.py` | 244 | 68 | 176 | **72%** |
 | `config.py` | 42 | 10 | 32 | **76%** |
 | `utils.py` | 128 | 10 | 118 | **92%** |
-| **TOTAL (8 modules)** | **2111** | **235** | **1876** | **89%** (88.87% unrounded) |
+| **TOTAL (8 modules)** | **2161** | **267** | **1894** | **88%** (87.64% unrounded) |
 
 Scope explanations (important for honest reporting):
 - `app.py` and `pages/*.py` are **not** inside the 8-module `--cov` percentage above, but **are executed** via Streamlit `AppTest` in `test_app.py`, `test_ui_pages.py`, and `test_ui_interactions.py` (and via real browser sessions below).
@@ -168,8 +168,8 @@ Run on local port `8517` backed by a **temporary DB and Chroma directory** (`%TE
 
 - Rubric files `data/evaluation_questions.json` and `data/evaluation_questions_v2.json` are byte-identical to git `HEAD` (`git diff` = 0 chars; enforced by `test_rubric_files_unmodified_against_git_head`).
 - No test assertion was weakened to achieve green results. Failures were fixed by generic algorithm/contract changes, not by relaxing `passed` or deleting cases.
-- New tests strengthen requirements: strict `context` citation cross-checking, invalid-ID and wrong-timestamp rejection, provider labelling (`local-extractive` when 0 Gemini answers), `PUBLIC_DEMO` reconciliation/transport/ownership isolation, UI interaction assertions on fictional data, live-action rate limiting (per-session + global, denial without quota/log consumption), and the plain-text summary prompt contract.
+- New tests strengthen requirements: strict `context` citation cross-checking, invalid-ID and wrong-timestamp rejection, provider labelling (`local-extractive` when 0 Gemini answers), `PUBLIC_DEMO` reconciliation/transport/ownership isolation, UI interaction assertions on fictional data, live-action rate limiting (per-session + global, denial without quota/log consumption), the plain-text summary prompt contract, prompt-versioned summary cache invalidation, structured-JSON citation binding, grouped marker normalization, and safe diagnostic log privacy.
 
 ## 9. Live deployed-app verification (separate from local tests)
 
-After the maintainer applied Secrets and rebooted the app, the public deployment was re-verified in a browser on 2026-12-30. That verification is recorded in full in `docs/DEPLOYMENT_VERIFICATION_REPORT.md`; it is **not** a local pytest result and is **not** a full live 58-case Gemini evaluation. Summary: 16 synthetic meetings indexed (16 chunks, Gemini `gemini-embedding-001` dim 3072), counts 17 decisions / 18 action items / 16 risks, 4 mock MCP tools discovered, admin buttons disabled, committed 58/58 offline snapshot displayed, live summary generation observed (pre-fix output visible as raw JSON envelope), and tested chat questions returned labelled `extractive`/`abstain` (no validated live `Mode: gemini` chat answer observed).
+After the maintainer applied Secrets and rebooted the app, the public deployment was re-verified in a browser on 2026-12-30 and again post-fix on deployed `298d835` on 2026-12-31. That verification is recorded in full in `docs/DEPLOYMENT_VERIFICATION_REPORT.md`; it is **not** a local pytest result and is **not** a full live 58-case Gemini evaluation. Summary: 16 synthetic meetings indexed (16 chunks, Gemini `gemini-embedding-001` dim 3072), counts 17 decisions / 18 action items / 16 risks, 4 mock MCP tools discovered, admin buttons disabled, committed 58/58 offline snapshot displayed. Post-fix smoke: `What is the final deployment deadline?` → `Mode: gemini` (1029 ms, citations 1–4), `What tasks were assigned to Rahul?` → `Mode: gemini` (1839 ms, citations 1,2,4,7), follow-up `By when will he finish the migration scripts?` → `Mode: gemini` (1061 ms, citations 1–7), timeline `How has the deployment deadline changed over time?` → still `Mode: extractive` (1977 ms; fresh-session retry 2282 ms, citations 1–9), `Who won the 2026 FIFA World Cup?` → `Mode: abstain` (1304 ms, no citations). Deployed `Generate summary` on uncached M02 rendered plain text (`Discussion points`, `Decisions`, `Action items`, `Risks`, `Open questions`) with no raw JSON envelope. Strict citation validation remained unchanged.
